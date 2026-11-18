@@ -1,0 +1,97 @@
+# phonon-dictation
+
+Hold **F9**, speak, release — the words are typed wherever your cursor is.
+Tap **F9** for a hands-free session, tap again to transcribe. Press
+**Ctrl+Alt+V** to type the latest transcript again.
+
+Fully local push-to-talk dictation for Linux/X11, powered by
+[Phonon-2](https://huggingface.co/FermionResearch) (164 MB, English, runs on
+CPU). No cloud, no account, no API key — audio never leaves your machine.
+
+## Why
+
+Router-to-cloud dictation apps are heavy, subscription-gated, and stream your
+voice to someone else's server. This is the opposite: one process, one small
+model, ~10x realtime on a laptop CPU. It is intentionally boring — a single
+Python file, two shell scripts, nothing else.
+
+## Requirements
+
+- Linux with **X11**, a working mic
+- `xdotool` (`sudo apt install xdotool`)
+- Python 3 with the deps in `requirements.txt`
+- PyQt5 for the status pill (optional — `--no-hud` works without it)
+
+## Install & run
+
+```bash
+git clone https://github.com/santhoshkammari/phonon-dictation.git
+cd phonon-dictation
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+
+./start.sh          # background; model loads in ~45s (auto-downloads once)
+./start.sh status
+./stop.sh
+./start.sh run      # foreground, ctrl-c stops
+```
+
+The first run downloads the Phonon-2 model (164 MB) into the Hugging Face
+cache; after that it works offline.
+
+Logs go to `~/.cache/phonon-dictation/dictation.log`, the pid to
+`~/.cache/phonon-dictation/engine.pid`.
+
+F9 is **grabbed exclusively** at the X11 level, so other apps don't see it
+(fine for a function key). Typing goes through `xdotool`. Transcripts are
+stored owner-only under `${XDG_DATA_HOME:-~/.local/share}/phonon-dictation/transcripts/`
+and kept for two days; `latest.txt` is the newest one.
+
+## The status pill
+
+A small dark pill at the top-centre of the screen shows state:
+
+- red dot **Listening…** — recording
+- amber dot **Transcribing…** — decoding after release
+- green dot **Done** — typed (auto-hides)
+
+Click-through, never takes focus, disappears when the job is done.
+Disable with `--no-hud` or `PHONON_NO_HUD=1`.
+
+## Options
+
+| flag | env | default | meaning |
+|------|-----|---------|---------|
+| `--tap-sec` | `PHONON_TAP_SEC` | `0.4` | press shorter than this = tap |
+| `--min-sec` | — | `0.3` | recordings shorter than this are ignored |
+| `--max-sec` | `PHONON_MAX_SEC` | `300` | keep only the last N seconds |
+| `--device` | — | default | input device index |
+| `--no-hud` | `PHONON_NO_HUD` | off | no status pill |
+| — | `PHONON_PYTHON` | `python3` | interpreter used by start.sh |
+| — | `PHONON_VENV` | — | venv whose `bin/python` runs the engine |
+| — | `PHONON_LOG` | `~/.cache/phonon-dictation/dictation.log` | log file |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Acknowledgments
+
+- **The Phonon team at Fermion Research** — Phonon-2 and the
+  `fermion-research` package make local CPU dictation this good.
+- Built with [sounddevice](https://python-sounddevice.readthedocs.io/),
+  [PyQt5](https://www.riverbankcomputing.com/software/pyqt/),
+  [python-xlib](https://github.com/python-xlib/python-xlib),
+  [xdotool](https://github.com/jordansissel/xdotool) and numpy.
+
+## Limits
+
+- X11 only. English. 16 kHz mono mic input.
+- While the engine runs, F9 reaches no other application.
+- A recording shorter than 0.3 s is ignored.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

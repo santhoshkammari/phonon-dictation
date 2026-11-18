@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# phonon-dictation launcher: starts the F9 dictation engine in the background.
+#
+#   ./start.sh        start (model loads once, ~45s)
+#   ./stop.sh         stop
+#   ./start.sh run    foreground, ctrl-c stops
+#   ./start.sh status whether it is running
+#
+#   any extra args are passed to dictate.py, e.g.:
+#   ./start.sh run --tap-sec 0.5
+#
+# Env (read at launch):
+#   PHONON_PYTHON     python interpreter with the deps installed (default: python3)
+#   PHONON_VENV       venv whose bin/python runs the engine (overrides PHONON_PYTHON)
+#   PHONON_MAX_SEC / PHONON_NO_HUD / PHONON_TAP_SEC
+#   PHONON_LOG        log file (default ~/.cache/phonon-dictation/dictation.log)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -n "${PHONON_VENV:-}" ]; then
+    PY="$PHONON_VENV/bin/python"
+else
+    PY="${PHONON_PYTHON:-python3}"
+fi
+STATE="${XDG_CACHE_HOME:-$HOME/.cache}/phonon-dictation"
+PIDFILE="$STATE/engine.pid"
+LOG="${PHONON_LOG:-$STATE/dictation.log}"
+VERB="${1:-start}"
+shift || true
+
+running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+
+case "$VERB" in
+    start)
+        mkdir -p "$STATE"
+        if running; then
+            echo "already running (engine pid $(cat "$PIDFILE"))"
+            exit 0
+        fi
+        : > "$LOG"
+        nohup "$PY" "$HERE/dictate.py" "$@" >> "$LOG" 2>&1 &
+        echo $! > "$PIDFILE"
+        disown
+        echo "phonon-dictation started (pid $(cat "$PIDFILE"))"
+        echo "model loads in ~45s — then hold (or tap) F9 to dictate"
+        echo "log: $LOG"
+        ;;
+    run)
+        exec "$PY" "$HERE/dictate.py" "$@"
+        ;;
+    status)
+        if running; then
+            echo "running (pid $(cat "$PIDFILE"))"
+        else
+            echo "stopped"; exit 1
+        fi
+        ;;
+    stop)
+        echo "use stop.sh" >&2; exit 2
+        ;;
+    *)
+        echo "usage: $0 {start|run|status}" >&2; exit 2
+        ;;
+esac

@@ -1,0 +1,6 @@
+torch
+sounddevice
+numpy
+python-xlib
+PyQt5
+fermion-research>=0.2
