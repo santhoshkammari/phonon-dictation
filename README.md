@@ -47,6 +47,12 @@ F9 is **grabbed exclusively** at the X11 level, so other apps don't see it
 stored owner-only under `${XDG_DATA_HOME:-~/.local/share}/phonon-dictation/transcripts/`
 and kept for two days; `latest.txt` is the newest one.
 
+While you speak, every pause closes a segment that is transcribed in the
+background, so on release only the last few seconds are left. A recording's
+raw audio is kept (owner-only) under `.../phonon-dictation/audio/` until its
+transcript is saved; if the engine crashes, the next start transcribes and
+saves what was left there.
+
 ## The status pill
 
 A small dark pill at the top-centre of the screen shows state:
@@ -64,7 +70,7 @@ Disable with `--no-hud` or `PHONON_NO_HUD=1`.
 |------|-----|---------|---------|
 | `--tap-sec` | `PHONON_TAP_SEC` | `0.4` | press shorter than this = tap |
 | `--min-sec` | — | `0.3` | recordings shorter than this are ignored |
-| `--max-sec` | `PHONON_MAX_SEC` | `300` | keep only the last N seconds |
+| `--pause-sec` | `PHONON_PAUSE_SEC` | `0.6` | quiet this long ends a segment (decoded while you talk) |
 | `--device` | — | default | input device index |
 | `--no-hud` | `PHONON_NO_HUD` | off | no status pill |
 | — | `PHONON_PYTHON` | `python3` | interpreter used by start.sh |

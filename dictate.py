@@ -4,10 +4,16 @@
 Two ways to use the one key:
 
   HOLD   hold F9, speak, release
-         the utterance is transcribed once and typed at the cursor.
+         the utterance is typed at the cursor.
 
   TAP    tap F9, speak, tap F9 again
-         the session is one recording; transcribed once and typed at the cursor.
+         the session is one recording, typed at the cursor when it ends.
+
+While you speak, every pause (--pause-sec) closes a segment that is decoded in
+the background (live_decode.py), so on release only the last few seconds are
+left to decode. Each session's raw audio is kept in an owner-only .pcm file
+until its transcript is saved; files a crash leaves behind are transcribed and
+saved on the next start.
 
 A press shorter than --tap-sec (default 0.4s) counts as a tap, longer is a
 hold — both work without a mode flag. Everything runs locally on CPU. The
@@ -24,6 +30,7 @@ Run:
 """
 import argparse
 import os
+import queue
 import signal
 import subprocess
 import sys
@@ -35,6 +42,7 @@ import sounddevice as sd
 from Xlib import X, XK, display as xdisplay
 from Xlib.error import ConnectionClosedError
 
+from live_decode import LiveDecoder, Segmenter, audio_directory, read_pcm16
 from transcripts import (
     load_latest_transcript,
     prune_transcripts,
@@ -50,15 +58,13 @@ p.add_argument("--tap-sec", type=float, default=float(os.environ.get("PHONON_TAP
                help="press shorter than this = tap/session; longer = hold (default: 0.4)")
 p.add_argument("--min-sec", type=float, default=0.3,
                help="recordings shorter than this are ignored (default: 0.3)")
-p.add_argument("--max-sec", type=float, default=float(os.environ.get("PHONON_MAX_SEC", 300.0)),
-               help="keep only the last N seconds of a recording (default: 300)")
+p.add_argument("--pause-sec", type=float, default=float(os.environ.get("PHONON_PAUSE_SEC", 0.6)),
+               help="quiet this long ends a segment, which is decoded while you keep talking (default: 0.6)")
 p.add_argument("--device", type=int, default=None, help="input device index (default: system default)")
 p.add_argument("--no-hud", action="store_true",
                default=os.environ.get("PHONON_NO_HUD", "") == "1",
                help="do not show the status pill")
 args = p.parse_args()
-
-MAX_SAMPLES = int(args.max_sec * SR)
 
 # ------------------------------------------------------------- model load
 print("loading phonon-2...", file=sys.stderr, flush=True)
@@ -114,8 +120,8 @@ def hud_set_stage(state: str):
 
 # ------------------------------------------------------- recording state
 state_lock = threading.Lock()
-frames: list[np.ndarray] = []
-recording = False
+session = None      # the LiveDecoder session being recorded, or None
+chunks: queue.Queue = queue.Queue()  # (session, chunk | None) from the audio callback to the capture thread
 f9_down = False    # auto-repeat presses arrive while held: ignore them
 session_on = False  # tap-toggled hands-free session; stops on next tap
 press_t = 0.0
@@ -124,51 +130,86 @@ transcript_lock = threading.Lock()
 
 
 def start_recording():
-    global recording, press_t
+    global session, press_t
+    new_session = live.start()
     with state_lock:
-        frames.clear()
-        recording = True
+        session = new_session
         press_t = time.time()
     hud_set_stage("listening")
     print("\n\033[91m● REC\033[0m  speak...", file=sys.stderr, flush=True)
 
 
 def finish_recording():
-    global latest_transcript, recording
+    """Stop recording; the capture thread then flushes the tail and the decoder finishes."""
+    global session
     with state_lock:
-        audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.float32)
-        recording = False
-    audio = audio[-MAX_SAMPLES:]
-    secs = len(audio) / SR
-    if secs < args.min_sec:
+        finished, session = session, None
+    if finished is None:
+        return
+    finished.released_at = time.time()
+    hud_set_stage("working")
+    chunks.put((finished, None))
+
+
+def capture_worker():
+    """Feed audio to the live decoder off the audio callback (file writes, segmenting)."""
+    while True:
+        target, chunk = chunks.get()
+        try:
+            if chunk is None:
+                print(f"\033[94m■ {target.seconds:.1f}s\033[0m  finishing...", file=sys.stderr, flush=True)
+                live.finish(target, min_sec=args.min_sec)
+            else:
+                live.feed(target, chunk)
+        except Exception as e:
+            print(f"capture error: {e!r}", file=sys.stderr, flush=True)
+
+
+def session_done(done):
+    """Runs on the decoder thread once every segment of `done` is decoded."""
+    global latest_transcript
+    if done.discarded:
         print("\033[93m…too short, ignored\033[0m", file=sys.stderr, flush=True)
+        done.delete_audio()
         hud_set_stage("done")
         return
-    hud_set_stage("working")
-    print(f"\033[94m■ {secs:.1f}s\033[0m  transcribing...", file=sys.stderr, flush=True)
-    t = time.time()
-    try:
-        text = decode(audio)
-    except Exception as e:
-        print(f"\033[91mtranscription failed: {e}\033[0m", file=sys.stderr, flush=True)
+    text = done.text
+    print(f"  {len(done.texts)} segment(s), ready {time.time() - done.released_at:.2f}s after release",
+          file=sys.stderr, flush=True)
+    saved = True
+    if text:
+        with transcript_lock:
+            latest_transcript = text
+            try:
+                save_transcript(transcript_directory(), text, TRANSCRIPT_RETENTION_DAYS)
+            except OSError as e:
+                saved = False
+                print(f"could not save transcript: {e}", file=sys.stderr, flush=True)
+        print(f"\033[92m>\033[0m {text}", flush=True)
+        type_text(text)
+    else:
+        print("\033[93m…nothing heard\033[0m", file=sys.stderr, flush=True)
+    if done.errors:
+        print(f"\033[91mtranscription failed: {done.errors}; audio kept at {done.audio_path}\033[0m",
+              file=sys.stderr, flush=True)
         hud_set_stage("error")
         return
-    if not text:
-        print("\033[93m…nothing heard\033[0m", file=sys.stderr, flush=True)
-        hud_set_stage("done")
-        return
-    with transcript_lock:
-        latest_transcript = text
-        try:
-            save_transcript(
-                transcript_directory(), text, TRANSCRIPT_RETENTION_DAYS
-            )
-        except OSError as e:
-            print(f"could not save transcript: {e}", file=sys.stderr, flush=True)
-    print(f"\033[92m>\033[0m {text}", flush=True)
-    print(f"  decoded in {time.time() - t:.1f}s", file=sys.stderr, flush=True)
-    type_text(text)
+    if saved:
+        done.delete_audio()
     hud_set_stage("done")
+
+
+def recover_audio(paths):
+    """Transcribe sessions a crash left behind; save them as transcripts, do not type them."""
+    for path in paths:
+        try:
+            text = decode(read_pcm16(path)) if path.stat().st_size else ""
+            if text:
+                save_transcript(transcript_directory(), text, TRANSCRIPT_RETENTION_DAYS)
+            path.unlink()
+            print(f"recovered {path.name}: {text[:60]!r}", file=sys.stderr, flush=True)
+        except Exception as e:
+            print(f"could not recover {path}: {e!r}", file=sys.stderr, flush=True)
 
 
 def paste_latest_transcript():
@@ -181,7 +222,7 @@ def paste_latest_transcript():
 
 
 def hotkey_press():
-    global f9_down, session_on
+    global f9_down
     if f9_down:
         return
     f9_down = True
@@ -208,7 +249,7 @@ def hotkey_release():
                   file=sys.stderr, flush=True)
             return
     print(f"  ({kind})", file=sys.stderr, flush=True)
-    threading.Thread(target=finish_recording, daemon=True).start()
+    finish_recording()
 
 
 # --------------------------------------------------------------- hotkey
@@ -296,7 +337,7 @@ def connect_x11_hotkeys():
 
 def x11_worker():
     """Grab the dictation and replay shortcuts until killed."""
-    global recording, session_on
+    global session_on
     while True:
         try:
             d, f9_keycode, paste_keycode = connect_x11_hotkeys()
@@ -310,14 +351,14 @@ def x11_worker():
             print(f"X connection lost ({e}); reconnecting...", file=sys.stderr, flush=True)
             with state_lock:
                 session_on = False
-                recording = False
+            finish_recording()  # keep what was recorded
             hud_set_stage("error")
             time.sleep(2)
         except Exception as e:
             print(f"hotkey error: {e!r}", file=sys.stderr, flush=True)
             with state_lock:
                 session_on = False
-                recording = False
+            finish_recording()  # keep what was recorded
             hud_set_stage("error")
             time.sleep(2)
 
@@ -325,15 +366,10 @@ def x11_worker():
 def on_audio(indata, frame_count, time_info, status):
     if status:
         print(f"[audio {status}]", file=sys.stderr, flush=True)
-    chunk = indata[:, 0].copy()
     with state_lock:
-        if recording:
-            frames.append(chunk)
-            # cap memory on very long hands-free sessions: keep only the tail
-            total = sum(len(f) for f in frames)
-            while total > MAX_SAMPLES and len(frames) > 1:
-                total -= len(frames[0])
-                frames.pop(0)
+        target = session
+    if target is not None:
+        chunks.put((target, indata[:, 0].copy()))
 
 
 print(f"""
@@ -365,6 +401,14 @@ if not args.no_hud:
         print(f"basic HUD disabled: {e}", file=sys.stderr, flush=True)
         hud, _app = None, None
 
+live = LiveDecoder(
+    decode, session_done, audio_dir=audio_directory(),
+    segmenter_factory=lambda: Segmenter(pause_sec=args.pause_sec),
+)
+threading.Thread(target=capture_worker, name="capture", daemon=True).start()
+# listed before F9 is grabbed, so a new session's file is never mistaken for a leftover
+_leftovers = sorted(audio_directory().glob("session-*.pcm"))
+threading.Thread(target=recover_audio, args=(_leftovers,), name="recover", daemon=True).start()
 threading.Thread(target=x11_worker, daemon=True).start()
 
 try:
