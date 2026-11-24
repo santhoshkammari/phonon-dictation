@@ -40,6 +40,19 @@ busy time per second of audio. Typing (`type p50`, 0.76 s) is the old `xdotool t
 | `rolling(pause_sec=0.3)` | | 3.38% | 0.19 s | 0.67 s | 1.19 s | 0.116 |
 | `ctxnorm()` | live, mel normalized with 30 s of preceding audio | 3.88% | 0.34 s | 1.18 s | 1.45 s | 0.051 |
 
+## Real model, real time (`bench/compare.py`, wall clock)
+
+The app's own `LiveDecoder` + `TieredSegmenter`, fed 100 ms chunks at real-time pace, LibriSpeech utterances
+joined with 0.8 s gaps. Release -> full text:
+
+| audio | v1 (decode after release) | two-tier | faster |
+|---|---|---|---|
+| 11.5 s | 0.65 s | 0.06 s | 11.6x |
+| 35.5 s | 2.40 s | 0.08 s | 30.0x |
+| 65.7 s | 3.12 s | 0.07 s | 42.6x |
+
+Pooled WER over these 261 words: 2.68% v1, 3.07% two-tier (one extra error).
+
 ## What the numbers say
 
 - The live branch lost accuracy at its seams: short pauses fall inside sentences. Seams only at pauses of 1 s

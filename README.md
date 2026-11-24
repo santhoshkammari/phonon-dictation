@@ -94,6 +94,10 @@ pauses are safe. Two-tier keeps the safe cuts and re-decodes the unfinished
 part at every short pause, so on release only the last second or two is new.
 Reproduce with `python bench/eval.py --strategy "whole()" "tiered()"`.
 
+With the real app code fed in real time (`bench/compare.py`), the text was
+ready 0.06-0.08 s after release for 11-66 s recordings, against 0.65-3.12 s
+in v1.
+
 ## The status pill
 
 A small dark pill at the top-centre of the screen shows state:
