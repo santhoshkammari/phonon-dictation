@@ -76,3 +76,11 @@ Pooled WER: previous 3.63%, live 4.29% (606 words; 4 words differ). The differen
 "slap on/in the back", "fact as/factor as", and "any/and the". Each segment has less context and its own
 mel normalization. Lever: raise `min_segment_sec` (4 s now) to give each segment more context. The tail at
 release stays short. No segment was still queued at release, so the decoder keeps up with speech.
+
+## Strategy sweep and two-tier (2026-11-25, `bench/eval.py`, full table in bench/RESULTS.md)
+
+34 one-minute TED dictations, simulated release latency with a fitted decode-cost model:
+whole 2.92% WER / 2.96 s median; first live branch 4.12% / 0.34 s; **two-tier 3.05% / 0.17 s** (shipped here).
+Accuracy depends on where the seams fall: cut only at ≥1 s pauses. Typing became the bottleneck after that;
+clipboard paste fixes it (bench/RESULTS-speed.md). The laptop is shared and often loaded (load 15, swap full):
+never trust single wall-clock timings; use the cost model or repeat runs.

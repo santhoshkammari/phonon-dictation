@@ -9,9 +9,10 @@ Two ways to use the one key:
   TAP    tap F9, speak, tap F9 again
          the session is one recording, typed at the cursor when it ends.
 
-While you speak, every pause (--pause-sec) closes a segment that is decoded in
-the background (live_decode.py), so on release only the last few seconds are
-left to decode. Each session's raw audio is kept in an owner-only .pcm file
+While you speak, every long pause (--pause-sec) closes a window whose text is
+final, and every short pause (--fine-pause-sec) decodes the open window so far
+in the background (live_decode.py), so on release only the last second or two
+is left to decode. Each session's raw audio is kept in an owner-only .pcm file
 until its transcript is saved; files a crash leaves behind are transcribed and
 saved on the next start.
 
@@ -42,7 +43,7 @@ from Xlib import X, XK, display as xdisplay
 from Xlib.error import ConnectionClosedError
 
 from insert import insert
-from live_decode import LiveDecoder, Segmenter, audio_directory, pad_short, read_pcm16
+from live_decode import LiveDecoder, TieredSegmenter, audio_directory, pad_short, read_pcm16
 from transcripts import (
     load_latest_transcript,
     prune_transcripts,
@@ -58,8 +59,10 @@ p.add_argument("--tap-sec", type=float, default=float(os.environ.get("PHONON_TAP
                help="press shorter than this = tap/session; longer = hold (default: 0.4)")
 p.add_argument("--min-sec", type=float, default=0.3,
                help="recordings shorter than this are ignored (default: 0.3)")
-p.add_argument("--pause-sec", type=float, default=float(os.environ.get("PHONON_PAUSE_SEC", 0.6)),
-               help="quiet this long ends a segment, which is decoded while you keep talking (default: 0.6)")
+p.add_argument("--pause-sec", type=float, default=float(os.environ.get("PHONON_PAUSE_SEC", 1.0)),
+               help="quiet this long closes a window; its text is final (default: 1.0)")
+p.add_argument("--fine-pause-sec", type=float, default=float(os.environ.get("PHONON_FINE_PAUSE_SEC", 0.3)),
+               help="quiet this long starts a background decode of the open window (default: 0.3)")
 p.add_argument("--insert", choices=["paste", "type"], default=os.environ.get("PHONON_INSERT", "paste"),
                help="paste through the clipboard (instant, clipboard restored) or type key by key (default: paste)")
 p.add_argument("--device", type=int, default=None, help="input device index (default: system default)")
@@ -401,7 +404,7 @@ if not args.no_hud:
 
 live = LiveDecoder(
     decode, session_done, audio_dir=audio_directory(),
-    segmenter_factory=lambda: Segmenter(pause_sec=args.pause_sec),
+    segmenter_factory=lambda: TieredSegmenter(pause_sec=args.pause_sec, fine_pause_sec=args.fine_pause_sec),
 )
 threading.Thread(target=capture_worker, name="capture", daemon=True).start()
 # listed before F9 is grabbed, so a new session's file is never mistaken for a leftover

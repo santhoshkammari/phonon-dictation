@@ -12,8 +12,9 @@ CPU). No cloud, no account, no API key — audio never leaves your machine.
 
 Router-to-cloud dictation apps are heavy, subscription-gated, and stream your
 voice to someone else's server. This is the opposite: one process, one small
-model, ~10x realtime on a laptop CPU. It is intentionally boring — a single
-Python file, two shell scripts, nothing else.
+model, ~20x realtime on a laptop CPU, and the text lands about 0.2 s after
+you let go. It is intentionally boring: a few Python files, two shell
+scripts, nothing else.
 
 ## Requirements
 
@@ -50,18 +51,55 @@ clipboard holds an image or files, or the window is xterm, the text is typed wit
 stored owner-only under `${XDG_DATA_HOME:-~/.local/share}/phonon-dictation/transcripts/`
 and kept for two days; `latest.txt` is the newest one.
 
-While you speak, every pause closes a segment that is transcribed in the
-background, so on release only the last few seconds are left. A recording's
+While you speak, the audio is decoded in the background: every short pause
+(0.3 s) decodes what you have said so far, and every long pause (1 s) fixes the
+text up to that point. On release only the last second or two is left, so the
+text appears about 0.2 s after you let go (median, 60 s dictations; it used to
+take ~3 s). A recording's
 raw audio is kept (owner-only) under `.../phonon-dictation/audio/` until its
 transcript is saved; if the engine crashes, the next start transcribes and
 saves what was left there.
+
+## Speed and accuracy
+
+v2 (this version) decodes while you speak and pastes the result. v1 (branch `v1`)
+decoded everything after release and typed it key by key. Measured on 34
+one-minute dictations cut from TED talks (33 min, Whisper-normalized WER),
+Phonon-2 on 8 CPU threads of an i5-1135G7:
+
+| | v1 | v2 |
+|---|---|---|
+| word error rate | 2.92% | 3.05% |
+| release → text decoded, median | 2.96 s | **0.17 s** |
+| release → text decoded, 90th percentile | 3.24 s | 0.93 s |
+| putting 1,000 characters on screen | 0.8-2.4 s (typed) | **~0.02 s** (pasted) |
+| decoder busy while you speak | ~5% | ~18% |
+
+The model runs at ~45 ms of compute per second of audio (~22x realtime);
+loading takes 35-45 s and ~1.2 GB of RAM.
+
+How we got there (hill-climb, full tables in `bench/RESULTS.md` and
+`bench/RESULTS-speed.md`):
+
+| step | WER | median wait |
+|---|---|---|
+| v1: decode the whole recording after release | 2.92% | 2.96 s |
+| decode pieces cut at 0.6 s pauses while speaking | 4.12% | 0.34 s |
+| cut only at 1 s pauses (seams between sentences) | 2.91% | 0.85 s |
+| two-tier: final cuts at 1 s, background decodes at 0.3 s pauses | 3.05% | 0.17 s |
+| + clipboard paste instead of typing | same | text visible ~1 s sooner per 1,000 chars |
+
+Short pauses fall inside sentences, and cutting there costs accuracy; long
+pauses are safe. Two-tier keeps the safe cuts and re-decodes the unfinished
+part at every short pause, so on release only the last second or two is new.
+Reproduce with `python bench/eval.py --strategy "whole()" "tiered()"`.
 
 ## The status pill
 
 A small dark pill at the top-centre of the screen shows state:
 
 - red dot **Listening…** — recording
-- amber dot **Transcribing…** — decoding after release
+- amber dot **Transcribing…** — finishing the last second after release
 - green dot **Done** — typed (auto-hides)
 
 Click-through, never takes focus, disappears when the job is done.
@@ -73,7 +111,8 @@ Disable with `--no-hud` or `PHONON_NO_HUD=1`.
 |------|-----|---------|---------|
 | `--tap-sec` | `PHONON_TAP_SEC` | `0.4` | press shorter than this = tap |
 | `--min-sec` | — | `0.3` | recordings shorter than this are ignored |
-| `--pause-sec` | `PHONON_PAUSE_SEC` | `0.6` | quiet this long ends a segment (decoded while you talk) |
+| `--pause-sec` | `PHONON_PAUSE_SEC` | `1.0` | quiet this long closes a window; its text is final |
+| `--fine-pause-sec` | `PHONON_FINE_PAUSE_SEC` | `0.3` | quiet this long decodes the open window in the background |
 | `--insert` | `PHONON_INSERT` | `paste` | `paste` (instant) or `type` (key by key, slow for long text) |
 | `--device` | — | default | input device index |
 | `--no-hud` | `PHONON_NO_HUD` | off | no status pill |

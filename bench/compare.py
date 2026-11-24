@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bench.run import SR, build_clip, load_clips, load_model, normalize, wer  # noqa: E402
-from live_decode import LiveDecoder, Segmenter  # noqa: E402
+from live_decode import LiveDecoder, TieredSegmenter  # noqa: E402
 
 CHUNK = 1600
 
@@ -39,7 +39,7 @@ def run_previous(decode, audio):
 def run_live(decode, audio, pause_sec):
     finished = threading.Event()
     decoder = LiveDecoder(decode, lambda session: finished.set(),
-                          segmenter_factory=lambda: Segmenter(pause_sec=pause_sec))
+                          segmenter_factory=lambda: TieredSegmenter(pause_sec=pause_sec))
     session = decoder.start()
     start = time.perf_counter()
     for index, offset in enumerate(range(0, len(audio), CHUNK)):
@@ -48,7 +48,7 @@ def run_live(decode, audio, pause_sec):
             time.sleep(delay)
         decoder.feed(session, audio[offset:offset + CHUNK])
     released = time.perf_counter()
-    pending = decoder._queue.qsize()
+    pending = sum(w.covered < (w.end or session.samples) for w in session.windows)
     decoder.finish(session)
     finished.wait()
     return time.perf_counter() - released, session.text, len(session.texts), pending
@@ -59,7 +59,7 @@ def main():
     parser.add_argument("--lengths", type=float, nargs="+", default=[5, 10, 20, 30, 60, 120])
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--gap", type=float, default=0.8, help="silence between utterances (default 0.8 s)")
-    parser.add_argument("--pause-sec", type=float, default=0.6)
+    parser.add_argument("--pause-sec", type=float, default=1.0)
     parser.add_argument("--json")
     args = parser.parse_args()
 

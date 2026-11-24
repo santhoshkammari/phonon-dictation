@@ -12,7 +12,7 @@
 # Env (read at launch):
 #   PHONON_PYTHON     python interpreter with the deps installed (default: python3)
 #   PHONON_VENV       venv whose bin/python runs the engine (overrides PHONON_PYTHON)
-#   PHONON_PAUSE_SEC / PHONON_NO_HUD / PHONON_TAP_SEC
+#   PHONON_PAUSE_SEC / PHONON_FINE_PAUSE_SEC / PHONON_INSERT / PHONON_NO_HUD / PHONON_TAP_SEC
 #   PHONON_LOG        log file (default ~/.cache/phonon-dictation/dictation.log)
 set -euo pipefail
 
