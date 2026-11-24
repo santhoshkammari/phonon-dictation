@@ -102,6 +102,13 @@ class LiveDecoderTests(unittest.TestCase):
             self.assertEqual(len(recorded), len(audio))
             np.testing.assert_allclose(recorded, audio, atol=1e-4)
 
+    def test_tiny_segments_are_padded_before_decode(self):
+        lengths = []
+        decoder, done, finished = self.make(decode=lambda a: lengths.append(len(a)) or "x")
+        self.feed_all(decoder, np.concatenate([tone(5), quiet(0.6), tone(0.1)]))
+        self.assertTrue(finished.wait(5))
+        self.assertGreaterEqual(min(lengths), SR // 2)
+
     def test_sessions_complete_in_order(self):
         decoder, done, _ = self.make()
         first = self.feed_all(decoder, tone(3))

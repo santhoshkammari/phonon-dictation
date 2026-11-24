@@ -19,6 +19,13 @@ from pathlib import Path
 import numpy as np
 
 SR = 16000
+MIN_DECODE_SAMPLES = SR // 2  # the C encoder fails (rc=-1) on clips under ~0.1 s; pad short ones with silence
+
+
+def pad_short(audio: np.ndarray) -> np.ndarray:
+    if len(audio) >= MIN_DECODE_SAMPLES:
+        return audio
+    return np.concatenate([audio, np.zeros(MIN_DECODE_SAMPLES - len(audio), dtype=np.float32)])
 
 
 class Segmenter:
@@ -171,7 +178,7 @@ class LiveDecoder:
             if session.discarded:
                 continue
             try:
-                session.texts.append(self._decode(item).strip())
+                session.texts.append(self._decode(pad_short(item)).strip())
             except Exception as error:  # keep decoding the rest; the audio file stays
                 session.errors.append(f"{type(error).__name__}: {error}")
 

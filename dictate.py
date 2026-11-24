@@ -42,7 +42,7 @@ import sounddevice as sd
 from Xlib import X, XK, display as xdisplay
 from Xlib.error import ConnectionClosedError
 
-from live_decode import LiveDecoder, Segmenter, audio_directory, read_pcm16
+from live_decode import LiveDecoder, Segmenter, audio_directory, pad_short, read_pcm16
 from transcripts import (
     load_latest_transcript,
     prune_transcripts,
@@ -203,7 +203,7 @@ def recover_audio(paths):
     """Transcribe sessions a crash left behind; save them as transcripts, do not type them."""
     for path in paths:
         try:
-            text = decode(read_pcm16(path)) if path.stat().st_size else ""
+            text = decode(pad_short(read_pcm16(path))) if path.stat().st_size else ""
             if text:
                 save_transcript(transcript_directory(), text, TRANSCRIPT_RETENTION_DAYS)
             path.unlink()
