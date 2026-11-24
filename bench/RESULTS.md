@@ -11,7 +11,7 @@ busy time per second of audio. Typing (`type p50`, 0.76 s) is the old `xdotool t
 (see RESULTS-speed.md).
 
 ```
-/home/ntlpt24/main/bin/python bench/eval.py --data ted-dev --talks 4 --strategy "whole()" "tiered()"
+python bench/eval.py --data ted-dev --talks 4 --strategy "whole()" "tiered()"
 ```
 
 ## Results

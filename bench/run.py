@@ -5,8 +5,8 @@ Real read speech (LibriSpeech dummy validation set, 73 clips) is concatenated
 into clips of fixed length. Each clip is decoded --runs times after one warm-up.
 Reports decode latency, x-realtime, tokens/s, the encoder / TDT-loop split and WER.
 
-    /home/ntlpt24/main/bin/python bench/run.py                # 5..60 s
-    /home/ntlpt24/main/bin/python bench/run.py --lengths 10 30 --runs 5
+    python bench/run.py                # 5..60 s
+    python bench/run.py --lengths 10 30 --runs 5
 """
 import argparse
 import io

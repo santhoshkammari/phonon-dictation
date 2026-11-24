@@ -12,8 +12,8 @@ Both modes see the same clip and call the same decode as dictate.py:
 Utterances are joined with --gap seconds of silence, a stand-in for a speaker's
 pauses. A paced run takes as long as its audio.
 
-    /home/ntlpt24/main/bin/python bench/compare.py
-    /home/ntlpt24/main/bin/python bench/compare.py --lengths 10 60 --runs 1 --gap 0.8
+    python bench/compare.py
+    python bench/compare.py --lengths 10 60 --runs 1 --gap 0.8
 """
 import argparse
 import json

@@ -12,7 +12,7 @@ Cold start is ~45 s (imports + model). Idle RSS is ~1.2 GB.
 
 ## Baseline benchmark (`bench/run.py`, 2026-11-25, LibriSpeech dummy read speech, warm, median of 5)
 
-Rerun with `/home/ntlpt24/main/bin/python bench/run.py --runs 5`. Stop nothing; the idle live engine barely competes.
+Rerun with `python bench/run.py --runs 5`. Stop nothing; the idle live engine barely competes.
 
 | audio | latency | x-realtime | tokens | tok/s | encoder | TDT loop | WER |
 |-------|---------|------------|--------|-------|---------|----------|-----|

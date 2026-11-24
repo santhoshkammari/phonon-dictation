@@ -15,4 +15,4 @@
   (`cannot grab F9` → exit 1).
 - Tests: `/home/ntlpt24/main/bin/python -m unittest discover -s tests -v` (transcripts only; dictate.py has
   import-time side effects: it loads the model and grabs keys, so it cannot be imported in tests as written).
-- Remote: `github.com/santhoshkammari/phonon-dictation` (public, MIT). Single commit `d4c24f2`.
+- Remote: `github.com/santhoshkammari/phonon-dictation` (public, MIT). `main` = v2 (two-tier + paste); branch `v1` and tag `v1.0` = the first release `d4c24f2`.
