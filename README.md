@@ -18,7 +18,7 @@ Python file, two shell scripts, nothing else.
 ## Requirements
 
 - Linux with **X11**, a working mic
-- `xdotool` (`sudo apt install xdotool`)
+- `xdotool`, `xclip` and `xprop` (`sudo apt install xdotool xclip x11-utils`)
 - Python 3 with the deps in `requirements.txt`
 - PyQt5 for the status pill (optional — `--no-hud` works without it)
 
@@ -43,7 +43,10 @@ Logs go to `~/.cache/phonon-dictation/dictation.log`, the pid to
 `~/.cache/phonon-dictation/engine.pid`.
 
 F9 is **grabbed exclusively** at the X11 level, so other apps don't see it
-(fine for a function key). Typing goes through `xdotool`. Transcripts are
+(fine for a function key). Text is pasted through the clipboard (one key press,
+Ctrl+Shift+V in terminals) and your clipboard is put back a second later; if the
+clipboard holds an image or files, or the window is xterm, the text is typed with
+`xdotool` instead. Transcripts are
 stored owner-only under `${XDG_DATA_HOME:-~/.local/share}/phonon-dictation/transcripts/`
 and kept for two days; `latest.txt` is the newest one.
 
@@ -71,6 +74,7 @@ Disable with `--no-hud` or `PHONON_NO_HUD=1`.
 | `--tap-sec` | `PHONON_TAP_SEC` | `0.4` | press shorter than this = tap |
 | `--min-sec` | — | `0.3` | recordings shorter than this are ignored |
 | `--pause-sec` | `PHONON_PAUSE_SEC` | `0.6` | quiet this long ends a segment (decoded while you talk) |
+| `--insert` | `PHONON_INSERT` | `paste` | `paste` (instant) or `type` (key by key, slow for long text) |
 | `--device` | — | default | input device index |
 | `--no-hud` | `PHONON_NO_HUD` | off | no status pill |
 | — | `PHONON_PYTHON` | `python3` | interpreter used by start.sh |

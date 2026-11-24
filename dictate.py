@@ -32,7 +32,6 @@ import argparse
 import os
 import queue
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -42,6 +41,7 @@ import sounddevice as sd
 from Xlib import X, XK, display as xdisplay
 from Xlib.error import ConnectionClosedError
 
+from insert import insert
 from live_decode import LiveDecoder, Segmenter, audio_directory, pad_short, read_pcm16
 from transcripts import (
     load_latest_transcript,
@@ -60,6 +60,8 @@ p.add_argument("--min-sec", type=float, default=0.3,
                help="recordings shorter than this are ignored (default: 0.3)")
 p.add_argument("--pause-sec", type=float, default=float(os.environ.get("PHONON_PAUSE_SEC", 0.6)),
                help="quiet this long ends a segment, which is decoded while you keep talking (default: 0.6)")
+p.add_argument("--insert", choices=["paste", "type"], default=os.environ.get("PHONON_INSERT", "paste"),
+               help="paste through the clipboard (instant, clipboard restored) or type key by key (default: paste)")
 p.add_argument("--device", type=int, default=None, help="input device index (default: system default)")
 p.add_argument("--no-hud", action="store_true",
                default=os.environ.get("PHONON_NO_HUD", "") == "1",
@@ -97,11 +99,7 @@ def type_text(text: str, add_separator: bool = True):
         text = " " + text
     _at_bol = text.endswith("\n")
     try:
-        subprocess.run(
-            ["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", text],
-            timeout=60,
-            check=False,
-        )
+        insert(text, args.insert)
     except Exception as e:
         print(f"typing failed: {e}", file=sys.stderr, flush=True)
 
