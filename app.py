@@ -37,7 +37,7 @@ from transcripts import (
 
 STYLE = STYLESHEET
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 RETENTION_DAYS = 2
 REPO_DIRECTORY = Path(__file__).resolve().parent
 PROJECT_URL = "https://github.com/santhoshkammari/phonon-dictation"

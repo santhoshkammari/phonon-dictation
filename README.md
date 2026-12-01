@@ -35,37 +35,43 @@ same `start.sh`; dictation and decoding are untouched.
 - **One store** — nothing is copied into a second database. The engine and
   the app share `~/.local/share/phonon-dictation/transcripts/`.
 
-Install it for your user (no sudo):
-
-```bash
-./install-app.sh
-phonon-dictation          # or launch "Phonon Dictation" from the app menu
-```
-
-The installer writes a desktop entry, installs the icon into the hicolor
-theme, and links `~/.local/bin/phonon-dictation`. If the dependencies live in
-a virtualenv, point the installer at it:
-
-```bash
-PHONON_VENV=/path/to/venv ./install-app.sh
-```
-
-Launch the app directly from the repo with `./app.sh` or `python3 app.py`.
-Closing the app does not stop the engine; that is deliberate.
-
-## Requirements
-
-- Linux with **X11**, a working mic
-- `xdotool`, `xclip` and `xprop` (`sudo apt install xdotool xclip x11-utils`)
-- Python 3 with the deps in `requirements.txt`
-- PyQt5 for the status pill and the desktop app (the engine still runs with
-  `--no-hud` without it)
-
-## Install & run the engine
+## Quick start
 
 ```bash
 git clone https://github.com/santhoshkammari/phonon-dictation.git
 cd phonon-dictation
+./install.sh
+```
+
+That is the whole install. `install.sh` checks the system packages, builds
+`.venv` with the Python deps the first time, and installs the app menu entry
+and icon for your user - no sudo. Then launch **Phonon Dictation** from the app
+menu (or run `phonon-dictation`) and press **Start**. The first engine start
+downloads the 164 MB Phonon-2 model, once.
+
+Already have a Python with the deps? Skip the venv:
+
+```bash
+PHONON_PYTHON=/path/to/python ./install.sh
+```
+
+The lower-level pieces are there too: `./install-app.sh` only writes the
+desktop entry, icon and `~/.local/bin/phonon-dictation` link (honouring
+`PHONON_VENV` or `PHONON_PYTHON`), and `./app.sh` launches the app straight
+from the repo. Closing the app does not stop the engine; that is deliberate.
+
+## Requirements
+
+- Linux with **X11**, a working mic
+- `xdotool`, `xclip`, `xprop` and PortAudio
+  (`sudo apt install xdotool xclip x11-utils libportaudio2 python3-venv`)
+- Python 3 with the deps in `requirements.txt` (`install.sh` handles this)
+- PyQt5 for the status pill and the desktop app (the engine still runs with
+  `--no-hud` without it)
+
+## Run the engine without the app
+
+```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 
