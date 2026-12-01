@@ -32,7 +32,7 @@ done
 launcher="$STATE/launch.sh"
 {
     printf '#!/usr/bin/env bash\n'
-    printf 'exec %q %q "$@"\n' "$PY" "$HERE/app.py"
+    printf 'exec env PHONON_PYTHON=%q %q "$@"\n' "$PY" "$HERE/app.sh"
 } > "$launcher"
 chmod 755 "$launcher"
 

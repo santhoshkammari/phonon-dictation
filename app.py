@@ -141,7 +141,8 @@ class TranscriptDelegate(QStyledItemDelegate):
         if entry is None:
             painter.setFont(QFont(option.font))
             painter.setPen(QColor(theme_color("text-muted")))
-            painter.drawText(row.adjusted(12, 0, -12, 0), Qt.AlignLeft | Qt.AlignVCenter,
+            painter.drawText(row.adjusted(14, 0, -14, 0),
+                             Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWordWrap,
                              index.data(Qt.DisplayRole) or "")
             painter.restore()
             return
@@ -329,7 +330,7 @@ class HistoryPage(QWidget):
                 else "No dictations yet — hold F9 in any app and speak."
             )
             placeholder.setFlags(Qt.NoItemFlags)
-            placeholder.setSizeHint(QSize(0, 56))
+            placeholder.setSizeHint(QSize(0, 76))
             self.list.addItem(placeholder)
         self.list.blockSignals(False)
 
@@ -861,9 +862,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.stack, 1)
 
         self.statusBar().showMessage("Ready", 3000)
-        shortcut_hint = QLabel("F9 hold or tap to dictate   ·   Ctrl+Alt+V pastes the latest")
+        shortcut_hint = QLabel("F9 holds or taps to dictate   ·   Ctrl+Alt+V pastes the latest")
         shortcut_hint.setObjectName("muted")
-        self.statusBar().addPermanentWidget(shortcut_hint)
+        hint_box = QWidget()
+        hint_layout = QHBoxLayout(hint_box)
+        hint_layout.setContentsMargins(0, 0, 14, 0)
+        hint_layout.setSpacing(0)
+        hint_layout.addWidget(shortcut_hint)
+        self.statusBar().addPermanentWidget(hint_box)
         self._shortcuts()
 
     def _build_sidebar(self) -> QWidget:
