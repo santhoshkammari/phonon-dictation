@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# phonon-dictation launcher: starts the F9 dictation engine in the background.
+# phonon-dictation launcher: starts the dictation engine in the background.
 #
 #   ./start.sh        start (model loads once, ~45s)
 #   ./stop.sh         stop
@@ -14,6 +14,7 @@
 #                     (default: .venv/bin/python when install.sh made one, else python3)
 #   PHONON_VENV       venv whose bin/python runs the engine (overrides PHONON_PYTHON)
 #   PHONON_PAUSE_SEC / PHONON_FINE_PAUSE_SEC / PHONON_INSERT / PHONON_NO_HUD / PHONON_TAP_SEC
+#   PHONON_HOTKEY    dictation shortcut, e.g. ctrl+space (default), f9, alt+shift+d
 #   PHONON_LOG        log file (default ~/.cache/phonon-dictation/dictation.log)
 set -euo pipefail
 
@@ -47,7 +48,7 @@ case "$VERB" in
         echo $! > "$PIDFILE"
         disown
         echo "phonon-dictation started (pid $(cat "$PIDFILE"))"
-        echo "model loads in ~45s — then hold (or tap) F9 to dictate"
+        echo "model loads in ~45s — then hold (or tap) the dictation shortcut"
         echo "log: $LOG"
         ;;
     run)

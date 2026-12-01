@@ -62,6 +62,20 @@ class EngineControlTests(unittest.TestCase):
         self.assertIn("already running", message)
         run.assert_not_called()
 
+    def test_restart_waits_for_the_old_engine_to_exit(self):
+        controller = EngineController(self.repo)
+        running = mock.Mock(running=True, pid=999999)
+        stopped = mock.Mock(running=False, pid=None)
+
+        with mock.patch.object(controller, "status",
+                               side_effect=[running, running, stopped]):
+            with mock.patch.object(controller, "_run", return_value=(True, "engine stopped")):
+                with mock.patch.object(controller, "_wait_for_exit") as wait:
+                    ok, message = controller.restart(AppSettings())
+
+        self.assertTrue(ok, message)
+        wait.assert_called_once_with(999999)
+
     def test_autostart_file_runs_start_sh_with_flags(self):
         controller = EngineController(self.repo, python="/opt/venv/bin/python")
 
@@ -85,7 +99,7 @@ class EngineControlTests(unittest.TestCase):
         path.write_text("loading phonon-2...\nphonon-2 ready in 46.6s\n", encoding="utf-8")
         self.assertFalse(controller.is_ready())
 
-        path.write_text("phonon-2 ready in 46.6s\nready: hold F9 to dictate\n", encoding="utf-8")
+        path.write_text("phonon-2 ready in 46.6s\nready: hold Ctrl+Space to dictate\n", encoding="utf-8")
         self.assertTrue(controller.is_ready())
 
     def test_tail_log_returns_the_newest_lines(self):

@@ -16,6 +16,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(settings.insert, "paste")
         self.assertTrue(settings.hud)
         self.assertIsNone(settings.device)
+        self.assertEqual(settings.hotkey, "ctrl+space")
 
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -36,7 +37,7 @@ class AppSettingsTests(unittest.TestCase):
             path.write_text(json.dumps({
                 "tap_sec": 99, "pause_sec": "nope", "fine_pause_sec": 0,
                 "insert": "telepathy", "hud": 0, "device": -4,
-                "unknown": "ignored",
+                "hotkey": "hyper+banana", "unknown": "ignored",
             }), encoding="utf-8")
 
             settings = AppSettings.load(path)
@@ -47,6 +48,7 @@ class AppSettingsTests(unittest.TestCase):
             self.assertEqual(settings.insert, "paste")
             self.assertFalse(settings.hud)
             self.assertIsNone(settings.device)
+            self.assertEqual(settings.hotkey, "ctrl+space")
 
     def test_missing_or_broken_file_gives_defaults(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -57,14 +59,22 @@ class AppSettingsTests(unittest.TestCase):
 
     def test_engine_args_cover_every_ui_choice(self):
         settings = AppSettings(tap_sec=0.5, pause_sec=1.2, fine_pause_sec=0.4,
-                               insert="type", hud=False, device=2)
+                               insert="type", hud=False, device=2,
+                               hotkey="alt+shift+d")
         args = settings.engine_args()
 
         self.assertEqual(args, [
             "--tap-sec", "0.5", "--pause-sec", "1.2", "--fine-pause-sec", "0.4",
-            "--insert", "type", "--no-hud", "--device", "2",
+            "--insert", "type", "--hotkey", "alt+shift+d",
+            "--no-hud", "--device", "2",
         ])
         self.assertNotIn("--no-hud", AppSettings(hud=True).engine_args())
+
+    def test_a_saved_shortcut_is_normalised(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "app.json"
+            path.write_text(json.dumps({"hotkey": "Ctrl + Shift + Space"}), encoding="utf-8")
+            self.assertEqual(AppSettings.load(path).hotkey, "ctrl+shift+space")
 
 
 if __name__ == "__main__":

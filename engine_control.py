@@ -11,7 +11,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
+import hotkey
 from app_settings import AppSettings
 
 
@@ -72,14 +74,27 @@ class EngineController:
         return self._run(command, "started")
 
     def stop(self) -> tuple[bool, str]:
-        if not self.status().running:
+        state = self.status()
+        if not state.running:
             _remove_pid_file()
             return True, "engine is already stopped"
         ok, message = self._run([str(self.stop_script)], "stopped")
         if not ok:
             return False, message
         _remove_pid_file()
+        # stop.sh returns as soon as it sends the signal. Wait for the process
+        # to really exit, otherwise a restart looks at a dying engine, decides
+        # it is still running and never launches the new one.
+        self._wait_for_exit(state.pid)
         return True, message
+
+    def _wait_for_exit(self, pid: int | None, timeout: float = 10.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            alive = pid is not None and Path(f"/proc/{pid}").exists()
+            if not alive and self._running_pid() is None:
+                return
+            time.sleep(0.1)
 
     def restart(self, settings: AppSettings) -> tuple[bool, str]:
         if self.status().running:
@@ -133,7 +148,7 @@ class EngineController:
             "[Desktop Entry]\n"
             "Type=Application\n"
             "Name=Phonon Dictation\n"
-            "Comment=Local push-to-talk dictation (hold F9)\n"
+            f"Comment=Local push-to-talk dictation (hold {hotkey.label(settings.hotkey)})\n"
             f"Exec=env PHONON_PYTHON={executable} {start_script} start {arguments}\n"
             "Terminal=false\n"
             "NoDisplay=true\n"

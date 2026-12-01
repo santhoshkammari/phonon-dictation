@@ -7,6 +7,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt5.QtGui import QKeySequence  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import app  # noqa: E402
@@ -111,6 +112,31 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(collected.tap_sec, 0.55)
         self.assertFalse(collected.hud)
         self.assertEqual(collected.device, 2)
+        self.assertEqual(collected.hotkey, "ctrl+space")
+
+    def test_the_shortcut_is_editable_and_saved(self):
+        page = self.window.settings_page
+        self.assertEqual(page.hotkey_edit.keySequence().toString(), "Ctrl+Space")
+
+        page.hotkey_edit.setKeySequence(QKeySequence("Alt+Shift+D"))
+        page.save(restart=False)
+
+        self.assertEqual(self.window.settings.hotkey, "alt+shift+d")
+        self.assertIn("Alt+Shift+D", self.window.shortcut_hint.text())
+        self.assertIn("Alt+Shift+D", self.window.about_page.body.text())
+        self.assertIn("--hotkey", self.window.settings.engine_args())
+        self.assertIn("alt+shift+d", self.window.settings.engine_args())
+
+    def test_an_unusable_shortcut_is_refused(self):
+        page = self.window.settings_page
+        page.hotkey_edit.setKeySequence(QKeySequence())
+        before = self.window.settings.hotkey
+
+        with mock.patch.object(QMessageBox, "warning") as warning:
+            page.save(restart=False)
+
+        warning.assert_called_once()
+        self.assertEqual(self.window.settings.hotkey, before)
 
 
 if __name__ == "__main__":

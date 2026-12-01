@@ -21,11 +21,13 @@ from PyQt5.QtGui import (QColor, QDesktopServices, QFont, QIcon, QKeySequence,
 from PyQt5.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox,
     QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QShortcut, QSpinBox, QSplitter,
+    QKeySequenceEdit, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+    QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QShortcut, QSpinBox,
+    QSplitter,
     QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+import hotkey
 from app_settings import AppSettings
 from engine_control import EngineController, EngineState, autostart_path
 from theme import SELECTION, STYLESHEET, color as theme_color
@@ -38,13 +40,29 @@ from transcripts import (
 
 STYLE = STYLESHEET
 
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.1.0"
 RETENTION_DAYS = 2
 REPO_DIRECTORY = Path(__file__).resolve().parent
 PROJECT_URL = "https://github.com/santhoshkammari/phonon-dictation"
 HEX_URL = "https://github.com/anomalyco/hex"
 
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def qt_hotkey_text(canonical: str) -> str:
+    """Canonical text -> Qt portable text ('super+comma' -> 'Meta+Comma')."""
+    canonical = hotkey.normalise(canonical)
+    *modifiers, key = canonical.split("+")
+    names = [{"super": "Meta"}.get(name, name.capitalize()) for name in modifiers]
+    names.append(hotkey.key_label(key))
+    return "+".join(names)
+
+
+def canonical_hotkey(qt_text: str) -> str:
+    """Qt portable text -> canonical text. Raises ValueError when unusable."""
+    if "," in qt_text:
+        raise ValueError("a sequence of keys is not a dictation shortcut")
+    return hotkey.normalise(qt_text)
 
 
 def local_time(value: datetime) -> datetime:
@@ -186,6 +204,7 @@ class HistoryPage(QWidget):
         super().__init__(parent)
         self.entries = []
         self.shown = []
+        self.hotkey_text = hotkey.label(hotkey.DEFAULT)
         self._build()
         self.refresh()
 
@@ -328,7 +347,7 @@ class HistoryPage(QWidget):
         if not self.shown:
             placeholder = QListWidgetItem(
                 "No dictations match your search." if needle
-                else "No dictations yet — hold F9 in any app and speak."
+                else f"No dictations yet — hold {self.hotkey_text} in any app and speak."
             )
             placeholder.setFlags(Qt.NoItemFlags)
             placeholder.setSizeHint(QSize(0, 76))
@@ -532,6 +551,19 @@ class SettingsPage(QWidget):
         self.insert.addItem("Paste through the clipboard (instant)", "paste")
         self.insert.addItem("Type key by key (slow, for odd apps)", "type")
         self.hud = QCheckBox("Show the status pill while dictating")
+        self.hotkey_edit = QKeySequenceEdit()
+        self.hotkey_edit.setFixedWidth(210)
+        reset_hotkey = QPushButton("Default")
+        reset_hotkey.setObjectName("ghost")
+        reset_hotkey.setToolTip(f"Use the default shortcut ({hotkey.label(hotkey.DEFAULT)})")
+        reset_hotkey.clicked.connect(self._reset_hotkey)
+        self.hotkey_box = QWidget()
+        hotkey_layout = QHBoxLayout(self.hotkey_box)
+        hotkey_layout.setContentsMargins(0, 0, 0, 0)
+        hotkey_layout.setSpacing(8)
+        hotkey_layout.addWidget(self.hotkey_edit)
+        hotkey_layout.addWidget(reset_hotkey)
+        hotkey_layout.addStretch(1)
         self.device = QSpinBox()
         self.device.setRange(-1, 32)
         self.device.setSpecialValueText("System default")
@@ -539,7 +571,10 @@ class SettingsPage(QWidget):
         self.device.setFixedWidth(150)
 
         rows = (
-            ("Tap threshold", self.tap_sec, "A press shorter than this starts a hands-free session."),
+            ("Dictation shortcut", self.hotkey_box,
+         "Click the field and press any key, with Ctrl, Alt, Shift or Super if you "
+         "like. The engine applies it when it next starts."),
+        ("Tap threshold", self.tap_sec, "A press shorter than this starts a hands-free session."),
             ("Final pause", self.pause_sec, "Quiet this long closes a window; its text is final."),
             ("Preview pause", self.fine_pause_sec, "Quiet this long triggers a background decode."),
             ("Insert method", self.insert, "Where the text lands at the cursor."),
@@ -610,7 +645,7 @@ class SettingsPage(QWidget):
         return card
 
     def _build_engine_card(self) -> Section:
-        card = Section("Engine", "The local Phonon-2 process; F9 belongs to it while it runs.")
+        card = Section("Engine", "The local Phonon-2 process; the shortcut belongs to it while it runs.")
         self.engine_status = QLabel("Checking…")
         self.engine_status.setWordWrap(True)
         card.body.addWidget(self.engine_status)
@@ -634,6 +669,7 @@ class SettingsPage(QWidget):
 
     # --------------------------------------------------------------- state
     def load_from(self, settings: AppSettings):
+        self.hotkey_edit.setKeySequence(QKeySequence(qt_hotkey_text(settings.hotkey)))
         self.tap_sec.setValue(settings.tap_sec)
         self.pause_sec.setValue(settings.pause_sec)
         self.fine_pause_sec.setValue(settings.fine_pause_sec)
@@ -651,9 +687,31 @@ class SettingsPage(QWidget):
             insert=self.insert.currentData(),
             hud=self.hud.isChecked(),
             device=None if device < 0 else device,
+            hotkey=self._hotkey_text() or self.main.settings.hotkey,
+        )
+
+    def _hotkey_text(self) -> str | None:
+        """The field as canonical text, or None when it cannot be used."""
+        qt_text = self.hotkey_edit.keySequence().toString(QKeySequence.PortableText)
+        try:
+            return canonical_hotkey(qt_text)
+        except ValueError:
+            return None
+
+    def _reset_hotkey(self):
+        self.hotkey_edit.setKeySequence(
+            QKeySequence(qt_hotkey_text(hotkey.DEFAULT))
         )
 
     def save(self, restart: bool):
+        if self._hotkey_text() is None:
+            QMessageBox.warning(
+                self, "That shortcut cannot be used",
+                "Press one key, on its own or with Ctrl, Alt, Shift or Super. "
+                "Click the shortcut field and try again.",
+            )
+            self.hotkey_edit.setFocus()
+            return
         settings = self.collect()
         try:
             settings.save()
@@ -663,6 +721,7 @@ class SettingsPage(QWidget):
             QMessageBox.warning(self, "Could not save settings", str(error))
             return
         self.main.settings = settings
+        self.main.apply_hotkey()
         self.saved_label.setText("Saved — restart the engine to apply")
         QTimer.singleShot(3000, lambda: self.saved_label.setText(""))
         if restart:
@@ -694,7 +753,10 @@ class SettingsPage(QWidget):
                 f"Running (pid {state.pid}) · {state.log_path}"
             )
         else:
-            self.engine_status.setText("Stopped. Start it to give F9 to dictation.")
+            self.engine_status.setText(
+                f"Stopped. Start it to give {hotkey.label(self.main.settings.hotkey)} "
+                "to dictation."
+            )
         self.start_button.setEnabled(not state.running)
         self.stop_button.setEnabled(state.running)
 
@@ -792,11 +854,22 @@ class AboutPage(QWidget):
         outer.addWidget(title)
 
         muted_color = theme_color("text-tertiary")
-        body = QLabel(
+        self.body = QLabel()
+        self.body.setWordWrap(True)
+        self.body.setOpenExternalLinks(True)
+        self.body.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        self.set_hotkey(hotkey.label(hotkey.DEFAULT))
+        outer.addWidget(self.body)
+        outer.addStretch(1)
+
+    def set_hotkey(self, shortcut: str):
+        muted_color = theme_color("text-tertiary")
+        self.body.setText(
             "<p style='font-size:14px;'>Local dictation, with a proper window.</p>"
-            "<p>Hold <b>F9</b> and speak; release and the words are pasted where your "
-            "cursor is. Tap <b>F9</b> for a hands-free session, tap again to finish. "
-            "<b>Ctrl+Alt+V</b> pastes the latest transcript again.</p>"
+            f"<p>Hold <b>{shortcut}</b> and speak; release and the words are pasted where "
+            f"your cursor is. Tap <b>{shortcut}</b> for a hands-free session, tap again "
+            "to finish. <b>Ctrl+Alt+V</b> pastes the latest transcript again. Change the "
+            "shortcut in Settings.</p>"
             "<p><b>The engine and decoder are untouched.</b> This app reads the same "
             "transcript folder the engine writes and runs the same start.sh. "
             "Audio never leaves this machine; the model is Phonon-2 on your CPU.</p>"
@@ -810,11 +883,6 @@ class AboutPage(QWidget):
             f"<a href='{PROJECT_URL}'>GitHub</a>.</p>"
             f"<p style='color:{muted_color};'>Version {APP_VERSION} · MIT</p>"
         )
-        body.setWordWrap(True)
-        body.setOpenExternalLinks(True)
-        body.setTextInteractionFlags(Qt.TextBrowserInteraction)
-        outer.addWidget(body)
-        outer.addStretch(1)
 
 
 class MainWindow(QMainWindow):
@@ -865,15 +933,16 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.stack, 1)
 
         self.statusBar().showMessage("Ready", 3000)
-        shortcut_hint = QLabel("F9 holds or taps to dictate   ·   Ctrl+Alt+V pastes the latest")
-        shortcut_hint.setObjectName("muted")
+        self.shortcut_hint = QLabel()
+        self.shortcut_hint.setObjectName("muted")
         hint_box = QWidget()
         hint_layout = QHBoxLayout(hint_box)
         hint_layout.setContentsMargins(0, 0, 14, 0)
         hint_layout.setSpacing(0)
-        hint_layout.addWidget(shortcut_hint)
+        hint_layout.addWidget(self.shortcut_hint)
         self.statusBar().addPermanentWidget(hint_box)
         self._shortcuts()
+        self.apply_hotkey()
 
     def _build_sidebar(self) -> QWidget:
         sidebar = QWidget()
@@ -925,7 +994,7 @@ class MainWindow(QMainWindow):
         status_row.addStretch(1)
         card_layout.addLayout(status_row)
 
-        self.engine_hint = QLabel("Start it to dictate with F9")
+        self.engine_hint = QLabel("Start it to dictate")
         self.engine_hint.setObjectName("muted")
         self.engine_hint.setWordWrap(True)
         card_layout.addWidget(self.engine_hint)
@@ -936,6 +1005,16 @@ class MainWindow(QMainWindow):
         card_layout.addWidget(self.engine_button)
         layout.addWidget(card)
         return sidebar
+
+    def apply_hotkey(self):
+        """Keep every hint in step with the saved shortcut."""
+        shortcut = hotkey.label(self.settings.hotkey)
+        self.shortcut_hint.setText(
+            f"{shortcut} holds or taps to dictate   ·   Ctrl+Alt+V pastes the latest"
+        )
+        self.history_page.hotkey_text = shortcut
+        self.about_page.set_hotkey(shortcut)
+        self._set_engine_state(self._engine_state or self.controller.status())
 
     def _shortcuts(self):
         for index in range(4):
@@ -966,17 +1045,18 @@ class MainWindow(QMainWindow):
         self._engine_state = state
         running = state.running
         starting = running and self._starting
+        shortcut = hotkey.label(self.settings.hotkey)
         if starting:
             tint, label = theme_color("accent"), "Engine starting"
-            hint = "Loading Phonon-2 — about 45 s. F9 works when this turns green."
+            hint = f"Loading Phonon-2 — about 45 s. {shortcut} works when this turns green."
             button, enabled = "Starting…", False
         elif running:
             tint, label = theme_color("green"), "Engine running"
-            hint = f"Hold or tap F9 · pid {state.pid}"
+            hint = f"Hold or tap {shortcut} · pid {state.pid}"
             button, enabled = "Stop", True
         else:
             tint, label = theme_color("text-muted"), "Engine stopped"
-            hint = "Start it to dictate with F9"
+            hint = f"Start it to dictate with {shortcut}"
             button, enabled = "Start", True
         self.status_dot.setStyleSheet(f"background:{tint}; border-radius:4px;")
         self.engine_label.setText(label)
@@ -1032,7 +1112,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(1800, self._confirm_started)
 
     def _confirm_started(self):
-        """start.sh returns at once; catch an engine that died on the F9 grab."""
+        """start.sh returns at once; catch an engine that died on the hotkey grab."""
         state = self.controller.status()
         self._set_engine_state(state)
         if not state.running:
@@ -1056,7 +1136,9 @@ class MainWindow(QMainWindow):
             if state.running and self._starting:
                 if self.controller.is_ready():
                     self._starting = False
-                    self.statusBar().showMessage("Engine ready — hold or tap F9", 6000)
+                    self.statusBar().showMessage(
+                        f"Engine ready — hold or tap {hotkey.label(self.settings.hotkey)}", 6000
+                    )
                 elif time.monotonic() - self._start_watch > 150:
                     self._starting = False
                     self.statusBar().showMessage(

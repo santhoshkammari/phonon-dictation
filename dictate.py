@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Phonon Dictation — F9 push-to-talk dictation, powered by Phonon-2.
+"""Phonon Dictation — push-to-talk dictation, powered by Phonon-2.
 
 Two ways to use the one key:
 
-  HOLD   hold F9, speak, release
+  HOLD   hold the shortcut (default Ctrl+Space), speak, release
          the utterance is typed at the cursor.
 
-  TAP    tap F9, speak, tap F9 again
+  TAP    tap the shortcut, speak, tap it again
          the session is one recording, typed at the cursor when it ends.
 
 While you speak, every long pause (--pause-sec) closes a window whose text is
@@ -21,7 +21,8 @@ hold — both work without a mode flag. Everything runs locally on CPU. The
 model is FermionResearch/Phonon-2 (164 MB, auto-downloaded on first run),
 loaded once per process.
 
-F9 is grabbed EXCLUSIVELY at the X11 level (never reaches other apps). Typing
+The shortcut (--hotkey, default ctrl+space) is grabbed EXCLUSIVELY at the X11
+level, so it never reaches other apps. Typing
 uses `xdotool` (X11 only). A small always-on-top pill (listening /
 transcribing / done) shows state; disable it with --no-hud.
 
@@ -42,6 +43,7 @@ import sounddevice as sd
 from Xlib import X, XK, display as xdisplay
 from Xlib.error import ConnectionClosedError
 
+from hotkey import DEFAULT as DEFAULT_HOTKEY, label as hotkey_label, split as split_hotkey
 from insert import insert
 from live_decode import LiveDecoder, TieredSegmenter, audio_directory, pad_short, read_pcm16
 from transcripts import (
@@ -54,7 +56,7 @@ from transcripts import (
 SR = 16000
 TRANSCRIPT_RETENTION_DAYS = 2
 
-p = argparse.ArgumentParser(description="F9 push-to-talk dictation (Phonon-2, local CPU)")
+p = argparse.ArgumentParser(description="Push-to-talk dictation (Phonon-2, local CPU)")
 p.add_argument("--tap-sec", type=float, default=float(os.environ.get("PHONON_TAP_SEC", 0.4)),
                help="press shorter than this = tap/session; longer = hold (default: 0.4)")
 p.add_argument("--min-sec", type=float, default=0.3,
@@ -66,10 +68,18 @@ p.add_argument("--fine-pause-sec", type=float, default=float(os.environ.get("PHO
 p.add_argument("--insert", choices=["paste", "type"], default=os.environ.get("PHONON_INSERT", "paste"),
                help="paste through the clipboard (instant, clipboard restored) or type key by key (default: paste)")
 p.add_argument("--device", type=int, default=None, help="input device index (default: system default)")
+p.add_argument("--hotkey", default=os.environ.get("PHONON_HOTKEY", DEFAULT_HOTKEY),
+               help="dictation shortcut, e.g. ctrl+space, f9, alt+shift+d (default: ctrl+space)")
 p.add_argument("--no-hud", action="store_true",
                default=os.environ.get("PHONON_NO_HUD", "") == "1",
                help="do not show the status pill")
 args = p.parse_args()
+
+try:
+    HOTKEY_MODIFIERS, HOTKEY_KEYSYM = split_hotkey(args.hotkey)
+    HOTKEY_LABEL = hotkey_label(args.hotkey)
+except ValueError as error:
+    p.error(f"invalid --hotkey {args.hotkey!r}: {error}")
 
 # ------------------------------------------------------------- model load
 print("loading phonon-2...", file=sys.stderr, flush=True)
@@ -123,7 +133,7 @@ def hud_set_stage(state: str):
 state_lock = threading.Lock()
 session = None      # the LiveDecoder session being recorded, or None
 chunks: queue.Queue = queue.Queue()  # (session, chunk | None) from the audio callback to the capture thread
-f9_down = False    # auto-repeat presses arrive while held: ignore them
+hotkey_down = False    # auto-repeat presses arrive while held: ignore them
 session_on = False  # tap-toggled hands-free session; stops on next tap
 press_t = 0.0
 latest_transcript = ""
@@ -223,10 +233,10 @@ def paste_latest_transcript():
 
 
 def hotkey_press():
-    global f9_down
-    if f9_down:
+    global hotkey_down
+    if hotkey_down:
         return
-    f9_down = True
+    hotkey_down = True
     with state_lock:
         already_session = session_on
     if already_session:
@@ -235,8 +245,8 @@ def hotkey_press():
 
 
 def hotkey_release():
-    global f9_down, session_on
-    f9_down = False
+    global hotkey_down, session_on
+    hotkey_down = False
     held_for = time.time() - press_t
     with state_lock:
         if session_on:
@@ -246,7 +256,7 @@ def hotkey_release():
             kind = "hold"
         else:
             session_on = True
-            print("  (hands-free session on — tap F9 again to transcribe)",
+            print(f"  (hands-free session on — tap {HOTKEY_LABEL} again to transcribe)",
                   file=sys.stderr, flush=True)
             return
     print(f"  ({kind})", file=sys.stderr, flush=True)
@@ -254,15 +264,45 @@ def hotkey_release():
 
 
 # --------------------------------------------------------------- hotkey
-def grab_f9(d):
-    """Grab F9 so it reaches nobody else."""
-    keycode = d.keysym_to_keycode(XK.XK_F9)
+_MODIFIER_MASKS = {
+    "ctrl": X.ControlMask,
+    "alt": X.Mod1Mask,
+    "shift": X.ShiftMask,
+    "super": X.Mod4Mask,
+}
+
+
+def hotkey_mask(modifiers):
+    """('ctrl', 'shift') -> ControlMask | ShiftMask"""
+    mask = 0
+    for name in modifiers:
+        mask |= _MODIFIER_MASKS[name]
+    return mask
+
+
+def grab_hotkey(d, modifiers, keysym_name):
+    """Grab the dictation shortcut so it reaches nobody else.
+
+    The same grab is made for Caps Lock and Num Lock variants, so the
+    shortcut still works with either lock on.
+    """
+    keysym = XK.string_to_keysym(keysym_name)
+    if not keysym:
+        raise ValueError(f"unknown X11 keysym: {keysym_name!r}")
+    keycode = d.keysym_to_keycode(keysym)
+    if not keycode:
+        raise ValueError(f"keysym {keysym_name!r} has no keycode on this keyboard")
     errors = []
-    for extra in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
-        d.screen().root.grab_key(keycode, extra, True,
+    modifiers_mask = hotkey_mask(modifiers)
+    for lock_mask in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
+        d.screen().root.grab_key(keycode, modifiers_mask | lock_mask, True,
                                  X.GrabModeAsync, X.GrabModeAsync,
                                  onerror=lambda e, *a: errors.append(e))
     d.sync()
+    if errors:
+        for lock_mask in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
+            d.screen().root.ungrab_key(keycode, modifiers_mask | lock_mask)
+        d.sync()
     return keycode, errors
 
 
@@ -294,13 +334,13 @@ def is_key_down(d, keycode):
     return bool(d.query_keymap()[keycode // 8] & (1 << (keycode % 8)))
 
 
-def handle_x_event(d, ev, f9_keycode, paste_keycode, paste_key_down):
+def handle_x_event(d, ev, hotkey_keycode, paste_keycode, paste_key_down):
     if ev.type == X.KeyPress:
         if ev.detail == paste_keycode:
             if not paste_key_down:
                 paste_latest_transcript()
             return True
-        if ev.detail == f9_keycode:
+        if ev.detail == hotkey_keycode:
             hotkey_press()
         return paste_key_down
 
@@ -308,7 +348,7 @@ def handle_x_event(d, ev, f9_keycode, paste_keycode, paste_key_down):
         return paste_key_down
     if ev.detail == paste_keycode:
         return is_key_down(d, paste_keycode)
-    if ev.detail != f9_keycode or is_key_down(d, f9_keycode):
+    if ev.detail != hotkey_keycode or is_key_down(d, hotkey_keycode):
         return paste_key_down
 
     hotkey_release()
@@ -317,9 +357,13 @@ def handle_x_event(d, ev, f9_keycode, paste_keycode, paste_key_down):
 
 def connect_x11_hotkeys():
     d = xdisplay.Display()
-    f9_keycode, errors = grab_f9(d)
+    try:
+        hotkey_keycode, errors = grab_hotkey(d, HOTKEY_MODIFIERS, HOTKEY_KEYSYM)
+    except ValueError as e:
+        print(f"cannot use hotkey {HOTKEY_LABEL}: {e}", file=sys.stderr, flush=True)
+        os._exit(1)
     if errors:
-        print("cannot grab F9: another app owns the shortcut",
+        print(f"cannot grab {HOTKEY_LABEL}: another app owns the shortcut",
               file=sys.stderr, flush=True)
         os._exit(1)
 
@@ -329,11 +373,11 @@ def connect_x11_hotkeys():
               file=sys.stderr, flush=True)
         paste_keycode = None
 
-    shortcuts = "hold F9 to dictate"
+    shortcuts = f"hold {HOTKEY_LABEL} to dictate"
     if paste_keycode is not None:
         shortcuts += "; Ctrl+Alt+V types the latest transcript"
     print(f"ready: {shortcuts}", file=sys.stderr, flush=True)
-    return d, f9_keycode, paste_keycode
+    return d, hotkey_keycode, paste_keycode
 
 
 def x11_worker():
@@ -341,12 +385,12 @@ def x11_worker():
     global session_on
     while True:
         try:
-            d, f9_keycode, paste_keycode = connect_x11_hotkeys()
+            d, hotkey_keycode, paste_keycode = connect_x11_hotkeys()
             paste_key_down = False
             while True:
                 ev = d.next_event()
                 paste_key_down = handle_x_event(
-                    d, ev, f9_keycode, paste_keycode, paste_key_down
+                    d, ev, hotkey_keycode, paste_keycode, paste_key_down
                 )
         except (ConnectionClosedError, OSError, EOFError) as e:
             print(f"X connection lost ({e}); reconnecting...", file=sys.stderr, flush=True)
@@ -375,8 +419,8 @@ def on_audio(indata, frame_count, time_info, status):
 
 print(f"""
   \033[1mphonon dictation ready\033[0m
-    hold F9    speak, release to transcribe & type
-    tap  F9    start a hands-free session, tap F9 again to transcribe
+    hold {HOTKEY_LABEL}    speak, release to transcribe & type
+    tap  {HOTKEY_LABEL}    start a hands-free session, tap again to transcribe
     Ctrl+Alt+V type the latest saved transcript
     speak into any text field (X11){'   [HUD off]' if args.no_hud else ''}
   ctrl-c to quit
@@ -407,7 +451,7 @@ live = LiveDecoder(
     segmenter_factory=lambda: TieredSegmenter(pause_sec=args.pause_sec, fine_pause_sec=args.fine_pause_sec),
 )
 threading.Thread(target=capture_worker, name="capture", daemon=True).start()
-# listed before F9 is grabbed, so a new session's file is never mistaken for a leftover
+# listed before the shortcut is grabbed, so a new session's file is never mistaken for a leftover
 _leftovers = sorted(audio_directory().glob("session-*.pcm"))
 threading.Thread(target=recover_audio, args=(_leftovers,), name="recover", daemon=True).start()
 threading.Thread(target=x11_worker, daemon=True).start()

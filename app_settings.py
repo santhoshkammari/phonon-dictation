@@ -13,6 +13,8 @@ import os
 from pathlib import Path
 import tempfile
 
+import hotkey
+
 
 def config_directory() -> Path:
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -33,6 +35,7 @@ class AppSettings:
     insert: str = "paste"          # paste | type
     hud: bool = True
     device: int | None = None      # None = system default
+    hotkey: str = hotkey.DEFAULT   # any single key plus modifiers, e.g. ctrl+space
 
     def engine_args(self) -> list[str]:
         args = [
@@ -40,6 +43,7 @@ class AppSettings:
             "--pause-sec", f"{self.pause_sec:g}",
             "--fine-pause-sec", f"{self.fine_pause_sec:g}",
             "--insert", self.insert,
+            "--hotkey", self.hotkey,
         ]
         if not self.hud:
             args.append("--no-hud")
@@ -76,6 +80,7 @@ class AppSettings:
             "insert": self.insert,
             "hud": self.hud,
             "device": self.device,
+            "hotkey": self.hotkey,
         }
 
     @classmethod
@@ -116,6 +121,11 @@ def _coerce(name: str, value):
         return min(high, max(low, number))
     if name == "insert":
         return value if value in ("paste", "type") else None
+    if name == "hotkey":
+        try:
+            return hotkey.normalise(value)
+        except (TypeError, ValueError):
+            return None
     if name == "hud":
         if isinstance(value, bool):
             return value

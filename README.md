@@ -1,9 +1,10 @@
 # phonon-dictation
 
-Hold **F9**, speak, release — the words are typed wherever your cursor is.
-Tap **F9** for a hands-free session, tap again to transcribe. Press
-**Ctrl+Alt+V** to type the latest transcript again. There is also a small
-desktop app for history, settings and engine control.
+Hold **Ctrl+Space**, speak, release — the words are typed wherever your
+cursor is. Tap it for a hands-free session, tap again to transcribe. Press
+**Ctrl+Alt+V** to type the latest transcript again. The shortcut is yours to
+change: any single key, with Ctrl, Alt, Shift or Super, in Settings. There is
+also a small desktop app for history, settings and engine control.
 
 Fully local push-to-talk dictation for Linux/X11, powered by
 [Phonon-2](https://huggingface.co/FermionResearch) (164 MB, English, runs on
@@ -29,9 +30,10 @@ same `start.sh`; dictation and decoding are untouched.
   delete and export. It refreshes while the engine is dictating.
 - **Engine** — start, stop and restart the local engine, see its pid, and
   read the live log without opening a terminal.
-- **Settings** — tap threshold, pause length, preview pause, paste vs type,
-  status pill, microphone, and launch at login. These are the flags
-  `dictate.py` already accepts; the app just passes them to `start.sh`.
+- **Settings** — dictation shortcut (default Ctrl+Space), tap threshold,
+  pause length, preview pause, paste vs type, status pill, microphone, and
+  launch at login. These are the flags `dictate.py` already accepts; the app
+  just passes them to `start.sh`.
 - **One store** — nothing is copied into a second database. The engine and
   the app share `~/.local/share/phonon-dictation/transcripts/`.
 
@@ -88,7 +90,7 @@ cache; after that it works offline.
 Logs go to `~/.cache/phonon-dictation/dictation.log`, the pid to
 `~/.cache/phonon-dictation/engine.pid`.
 
-F9 is **grabbed exclusively** at the X11 level, so other apps don't see it
+The shortcut is **grabbed exclusively** at the X11 level, so other apps don't see it
 (fine for a function key). Text is pasted through the clipboard (one key press,
 Ctrl+Shift+V in terminals) and your clipboard is put back a second later; if the
 clipboard holds an image or files, or the window is xterm, the text is typed with
@@ -155,7 +157,7 @@ Click-through, never takes focus, disappears when the job is done.
 Disable with `--no-hud` or `PHONON_NO_HUD=1`.
 
 The pill is override-redirect and sits just under the top bar: it never
-registers with the window manager, so pressing F9 cannot open the dash or
+registers with the window manager, so the shortcut cannot open the dash or
 take the paste.
 
 ## Options
@@ -167,6 +169,7 @@ take the paste.
 | `--pause-sec` | `PHONON_PAUSE_SEC` | `1.0` | quiet this long closes a window; its text is final |
 | `--fine-pause-sec` | `PHONON_FINE_PAUSE_SEC` | `0.3` | quiet this long decodes the open window in the background |
 | `--insert` | `PHONON_INSERT` | `paste` | `paste` (instant) or `type` (key by key, slow for long text) |
+| `--hotkey` | `PHONON_HOTKEY` | `ctrl+space` | dictation shortcut: `f9`, `ctrl+space`, `alt+shift+d`, `super+period` |
 | `--device` | — | default | input device index |
 | `--no-hud` | `PHONON_NO_HUD` | off | no status pill |
 | — | `PHONON_PYTHON` | `python3` | interpreter used by start.sh |
@@ -202,7 +205,7 @@ needed for the suite.
 ## Limits
 
 - X11 only. English. 16 kHz mono mic input.
-- While the engine runs, F9 reaches no other application.
+- While the engine runs, the shortcut reaches no other application.
 - A recording shorter than 0.3 s is ignored.
 - The desktop app reads two days of history; the engine owns that retention.
 

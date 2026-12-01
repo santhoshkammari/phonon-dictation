@@ -5,7 +5,7 @@ The code is the source of truth. If a note here disagrees with the code, trust t
 
 | file | read it when |
 |------|--------------|
-| [architecture.md](architecture.md) | changing dictate.py: threads, the F9 state machine, the data flow |
+| [architecture.md](architecture.md) | changing dictate.py: threads, the hotkey state machine, the data flow |
 | [engine.md](engine.md) | touching the model or decode speed: what `fermion` really does |
 | [operations.md](operations.md) | running, restarting, autostart, logs, paths on this laptop |
 | [findings.md](findings.md) | planning the optimized version: measured numbers, quirks, levers |
@@ -14,9 +14,10 @@ The code is the source of truth. If a note here disagrees with the code, trust t
 
 One Python process (`dictate.py`) loads Phonon-2 (a five-value-quantized Parakeet-TDT 0.6B,
 164 MB download) through the `fermion-research` package. It runs on the CPU only. The process
-keeps a microphone stream open the whole time and grabs F9 (and Ctrl+Alt+V) exclusively on X11.
-Hold F9 and the audio is decoded in the background while you talk (two-tier: final cuts at 1 s pauses,
-speculative decodes at 0.3 s pauses). Release F9 and only the last second or two is left to decode. The text is
+keeps a microphone stream open the whole time and grabs the shortcut (default Ctrl+Space) and Ctrl+Alt+V
+exclusively on X11.
+Hold the shortcut and the audio is decoded in the background while you talk (two-tier: final cuts at 1 s pauses,
+speculative decodes at 0.3 s pauses). Release it and only the last second or two is left to decode. The text is
 pasted at the cursor through the clipboard (restored afterwards). A tap starts a hands-free session that ends on the
 next tap. A PyQt5 pill shows listening / transcribing / done. Each transcript is saved as an
 owner-only file and kept for 2 days.

@@ -15,7 +15,8 @@
 7. The main thread runs `_app.exec_()` (Qt), with a 250 ms no-op QTimer so SIGINT/SIGTERM handlers still run.
    Without the HUD it runs a `sleep` loop instead.
 
-F9 is grabbed only after the model has loaded. Before that, F9 still reaches other apps.
+The shortcut (`--hotkey`, default ctrl+space) is grabbed only after the model has loaded. Before that it still
+reaches other apps.
 
 ## Threads
 
@@ -52,18 +53,18 @@ The mic is **always open**. A chunk is only kept when `session` is set.
   (`Session.audio(start, end)`), about 3.8 MB per minute.
 - Decoder load: about 18% busy while you speak (8 threads), vs about 5% before.
 
-## F9 state machine
+## Hotkey state machine
 
 ```
-idle --F9 down--> start_recording (frames.clear, recording=True, press_t=now, HUD listening)
-F9 up, held >= tap_sec  -> "hold"    -> finish_recording (thread)
-F9 up, held <  tap_sec  -> session_on=True (keep recording, hands-free)
-session: F9 down        -> ignored (already_session)
-session: F9 up          -> session_on=False, "session" -> finish_recording
+idle --hotkey down--> start_recording (frames.clear, recording=True, press_t=now, HUD listening)
+hotkey up, held >= tap_sec  -> "hold"    -> finish_recording (thread)
+hotkey up, held <  tap_sec  -> session_on=True (keep recording, hands-free)
+session: hotkey down        -> ignored (already_session)
+session: hotkey up          -> session_on=False, "session" -> finish_recording
 ```
 
 - X auto-repeat sends fake release+press pairs. `is_key_down()` asks `query_keymap` whether the key is really still
-  down, and `f9_down` drops repeated presses.
+  down, and `hotkey_down` drops repeated presses.
 - The grabs cover the CapsLock/NumLock variants (`LockMask`, `Mod2Mask`).
 - Ctrl+Alt+V types `latest_transcript` with no leading space. `paste_key_down` blocks repeats.
 - `finish_recording`: detaches the session and puts the `None` sentinel on `chunks`, so all audio before the release

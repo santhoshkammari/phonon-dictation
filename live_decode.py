@@ -136,11 +136,11 @@ class Window:
 
 @dataclass
 class Session:
-    """One F9 recording: its audio, its windows, its outcome."""
+    """One dictation recording: its audio, its windows, its outcome."""
 
     audio_path: Path | None = None
     samples: int = 0
-    released_at: float = 0.0  # time.time() when F9 ended the recording
+    released_at: float = 0.0  # time.time() when the shortcut ended the recording
     windows: list[Window] = field(default_factory=lambda: [Window(0)])
     errors: list[str] = field(default_factory=list)
     discarded: bool = False
