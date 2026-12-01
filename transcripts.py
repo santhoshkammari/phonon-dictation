@@ -1,9 +1,32 @@
 """Owner-only transcript files for Phonon Dictation."""
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
+
+_NAME_PATTERN = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})(?:\.(\d+))?Z-\d+\.txt$"
+)
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """One saved dictation, read from the shared transcript directory."""
+
+    path: Path
+    created_at: datetime  # UTC, so the caller decides how to localise it
+    text: str
+
+    @property
+    def words(self) -> int:
+        return len(self.text.split())
+
+    @property
+    def characters(self) -> int:
+        return len(self.text)
 
 
 def transcript_directory() -> Path:
@@ -38,6 +61,64 @@ def prune_transcripts(directory: Path, retention_days: int) -> None:
         if transcript_path.stat().st_mtime >= cutoff:
             continue
         transcript_path.unlink()
+
+
+def list_transcripts(directory: Path, query: str = "") -> list[Transcript]:
+    """Saved dictations, newest first. `latest.txt` is a copy, not an entry."""
+    if not directory.exists():
+        return []
+    needle = query.strip().casefold()
+    transcripts = []
+    for transcript_path in directory.glob("*.txt"):
+        if transcript_path.name == "latest.txt" or not transcript_path.is_file():
+            continue
+        try:
+            text = transcript_path.read_text(encoding="utf-8").rstrip("\n")
+            created_at = _created_at(transcript_path)
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        if needle and needle not in text.casefold():
+            continue
+        transcripts.append(Transcript(transcript_path, created_at, text))
+    transcripts.sort(key=lambda transcript: (transcript.created_at, transcript.path.name), reverse=True)
+    return transcripts
+
+
+def delete_transcript(path: Path, directory: Path | None = None) -> None:
+    """Remove one dictation and keep `latest.txt` pointing at the newest one left."""
+    path = Path(path)
+    directory = Path(directory) if directory is not None else path.parent
+    path.unlink(missing_ok=True)
+    remaining = list_transcripts(directory)
+    if remaining:
+        _replace_latest(directory, remaining[0].text)
+    else:
+        (directory / "latest.txt").unlink(missing_ok=True)
+
+
+def clear_transcripts(directory: Path) -> int:
+    """Remove every saved dictation, including `latest.txt`; returns how many files went."""
+    if not directory.exists():
+        return 0
+    removed = 0
+    for transcript_path in directory.glob("*.txt"):
+        try:
+            transcript_path.unlink()
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def _created_at(path: Path) -> datetime:
+    match = _NAME_PATTERN.match(path.name)
+    if match is None:
+        return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+    year, month, day, hour, minute, second, fraction = match.groups()
+    microsecond = int((fraction or "0").ljust(6, "0")[:6])
+    return datetime(year=int(year), month=int(month), day=int(day), hour=int(hour),
+                    minute=int(minute), second=int(second), microsecond=microsecond,
+                    tzinfo=timezone.utc)
 
 
 def _write_private_file(path: Path, text: str) -> None:

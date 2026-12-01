@@ -2,7 +2,8 @@
 
 Hold **F9**, speak, release — the words are typed wherever your cursor is.
 Tap **F9** for a hands-free session, tap again to transcribe. Press
-**Ctrl+Alt+V** to type the latest transcript again.
+**Ctrl+Alt+V** to type the latest transcript again. There is also a small
+desktop app for history, settings and engine control.
 
 Fully local push-to-talk dictation for Linux/X11, powered by
 [Phonon-2](https://huggingface.co/FermionResearch) (164 MB, English, runs on
@@ -11,19 +12,56 @@ CPU). No cloud, no account, no API key — audio never leaves your machine.
 ## Why
 
 Router-to-cloud dictation apps are heavy, subscription-gated, and stream your
-voice to someone else's server. This is the opposite: one process, one small
-model, ~20x realtime on a laptop CPU, and the text lands about 0.2 s after
-you let go. It is intentionally boring: a few Python files, two shell
-scripts, nothing else.
+voice to someone else's server. This is the opposite: one small model, ~20x
+realtime on a laptop CPU, and the text lands about 0.2 s after you let go.
+The engine is intentionally boring: a few Python files and two shell
+scripts. The desktop app is a front end over the same files, not a second
+engine.
+
+## Desktop app
+
+<img src="docs/app.png" width="100%" alt="Phonon Dictation history window">
+
+The app reads the same transcript folder the engine writes and launches the
+same `start.sh`; dictation and decoding are untouched.
+
+- **History** — every saved dictation, searchable by text or date, with copy,
+  delete and export. It refreshes while the engine is dictating.
+- **Engine** — start, stop and restart the local engine, see its pid, and
+  read the live log without opening a terminal.
+- **Settings** — tap threshold, pause length, preview pause, paste vs type,
+  status pill, microphone, and launch at login. These are the flags
+  `dictate.py` already accepts; the app just passes them to `start.sh`.
+- **One store** — nothing is copied into a second database. The engine and
+  the app share `~/.local/share/phonon-dictation/transcripts/`.
+
+Install it for your user (no sudo):
+
+```bash
+./install-app.sh
+phonon-dictation          # or launch "Phonon Dictation" from the app menu
+```
+
+The installer writes a desktop entry, installs the icon into the hicolor
+theme, and links `~/.local/bin/phonon-dictation`. If the dependencies live in
+a virtualenv, point the installer at it:
+
+```bash
+PHONON_VENV=/path/to/venv ./install-app.sh
+```
+
+Launch the app directly from the repo with `./app.sh` or `python3 app.py`.
+Closing the app does not stop the engine; that is deliberate.
 
 ## Requirements
 
 - Linux with **X11**, a working mic
 - `xdotool`, `xclip` and `xprop` (`sudo apt install xdotool xclip x11-utils`)
 - Python 3 with the deps in `requirements.txt`
-- PyQt5 for the status pill (optional — `--no-hud` works without it)
+- PyQt5 for the status pill and the desktop app (the engine still runs with
+  `--no-hud` without it)
 
-## Install & run
+## Install & run the engine
 
 ```bash
 git clone https://github.com/santhoshkammari/phonon-dictation.git
@@ -124,16 +162,27 @@ Disable with `--no-hud` or `PHONON_NO_HUD=1`.
 | — | `PHONON_VENV` | — | venv whose `bin/python` runs the engine |
 | — | `PHONON_LOG` | `~/.cache/phonon-dictation/dictation.log` | log file |
 
+The desktop app's own settings live in `~/.config/phonon-dictation/app.json`.
+
 ## Tests
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
+The app's Qt tests run headless (`QT_QPA_PLATFORM=offscreen`), so PyQt5 is
+needed for the suite.
+
 ## Acknowledgments
 
 - **The Phonon team at Fermion Research** — Phonon-2 and the
   `fermion-research` package make local CPU dictation this good.
+- **[Hex](https://github.com/anomalyco/hex)** (MIT) — the desktop shape
+  (history, settings, engine control) is inspired by it. Hex is not used
+  directly because it does not run Phonon-2.
+- **OpenChamber** — the desktop app's warm charcoal, copper and
+  hairline-border theme comes from the OpenChamber design tokens; see
+  `assets/openchamber-tokens.css`.
 - Built with [sounddevice](https://python-sounddevice.readthedocs.io/),
   [PyQt5](https://www.riverbankcomputing.com/software/pyqt/),
   [python-xlib](https://github.com/python-xlib/python-xlib),
@@ -144,6 +193,7 @@ python3 -m unittest discover -s tests -v
 - X11 only. English. 16 kHz mono mic input.
 - While the engine runs, F9 reaches no other application.
 - A recording shorter than 0.3 s is ignored.
+- The desktop app reads two days of history; the engine owns that retention.
 
 ## License
 

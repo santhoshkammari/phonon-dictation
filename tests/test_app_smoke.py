@@ -1,0 +1,97 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt5.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+import app  # noqa: E402
+from transcripts import save_transcript, transcript_directory  # noqa: E402
+
+
+class AppSmokeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.application = QApplication.instance() or QApplication([])
+        cls.application.setStyleSheet(app.STYLE)
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.patch = mock.patch.dict(os.environ, {
+            "XDG_DATA_HOME": str(self.root / "data"),
+            "XDG_CONFIG_HOME": str(self.root / "config"),
+            "XDG_CACHE_HOME": str(self.root / "cache"),
+        })
+        self.patch.start()
+        directory = transcript_directory()
+        self.older = save_transcript(directory, "alpha beta gamma", 2)
+        self.newer = save_transcript(directory, "delta epsilon zeta", 2)
+        self.window = app.MainWindow()
+
+    def tearDown(self):
+        self.window._timer.stop()
+        self.window.close()
+        self.window.deleteLater()
+        self.application.processEvents()
+        self.patch.stop()
+        self.temporary.cleanup()
+
+    def test_history_starts_with_the_newest_dictation(self):
+        page = self.window.history_page
+
+        self.assertEqual(page.list.count(), 2)
+        self.assertIn("2 dictations", page.count_label.text())
+        self.assertEqual(page.text.toPlainText(), "delta epsilon zeta")
+
+    def test_search_filters_and_no_match_shows_a_placeholder(self):
+        page = self.window.history_page
+
+        page.search.setText("alpha")
+        self.assertEqual(page.list.count(), 1)
+        self.assertEqual(page.text.toPlainText(), "alpha beta gamma")
+
+        page.search.setText("nothing here")
+        self.assertEqual(page.list.count(), 1)
+        self.assertEqual(page.text.toPlainText(), "")
+
+    def test_copy_puts_the_selected_transcript_on_the_clipboard(self):
+        page = self.window.history_page
+
+        page.copy_selected()
+
+        self.assertEqual(QApplication.clipboard().text(), "delta epsilon zeta")
+
+    def test_delete_removes_the_file_and_keeps_latest_consistent(self):
+        page = self.window.history_page
+
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            page.delete_selected()
+
+        self.assertFalse(self.newer.exists())
+        self.assertEqual(page.list.count(), 1)
+        self.assertEqual(page.text.toPlainText(), "alpha beta gamma")
+        self.assertEqual((transcript_directory() / "latest.txt").read_text().strip(), "alpha beta gamma")
+
+    def test_window_and_icon_load(self):
+        self.assertFalse(self.window.windowIcon().isNull())
+        self.assertTrue(self.window.windowTitle())
+
+    def test_settings_page_collects_engine_flags(self):
+        settings = self.window.settings_page
+        settings.tap_sec.setValue(0.55)
+        settings.hud.setChecked(False)
+        settings.device.setValue(2)
+
+        collected = settings.collect()
+
+        self.assertEqual(collected.tap_sec, 0.55)
+        self.assertFalse(collected.hud)
+        self.assertEqual(collected.device, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
