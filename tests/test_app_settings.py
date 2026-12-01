@@ -14,7 +14,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(settings.pause_sec, 1.0)
         self.assertEqual(settings.fine_pause_sec, 0.3)
         self.assertEqual(settings.insert, "paste")
-        self.assertTrue(settings.hud)
+        self.assertFalse(settings.hud)  # opt-in: the pill can fight the top bar
         self.assertIsNone(settings.device)
 
     def test_round_trip(self):

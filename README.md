@@ -45,7 +45,8 @@ cd phonon-dictation
 
 That is the whole install. `install.sh` checks the system packages, builds
 `.venv` with the Python deps the first time, and installs the app menu entry
-and icon for your user - no sudo. Then launch **Phonon Dictation** from the app
+and icon for your user - no sudo. It takes the CPU torch wheel, since
+dictation never needs a GPU. Then launch **Phonon Dictation** from the app
 menu (or run `phonon-dictation`) and press **Start**. The first engine start
 downloads the 164 MB Phonon-2 model, once.
 
@@ -152,6 +153,10 @@ A small dark pill at the top-centre of the screen shows state:
 
 Click-through, never takes focus, disappears when the job is done.
 Disable with `--no-hud` or `PHONON_NO_HUD=1`.
+
+The desktop app leaves the pill **off by default** (`Settings → Status pill`
+turns it on). On a stock GNOME desktop a top-level pill window can make the
+dash open on F9, which then takes the paste, so the safe default is no pill.
 
 ## Options
 

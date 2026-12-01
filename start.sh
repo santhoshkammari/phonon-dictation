@@ -10,7 +10,8 @@
 #   ./start.sh run --tap-sec 0.5
 #
 # Env (read at launch):
-#   PHONON_PYTHON     python interpreter with the deps installed (default: python3)
+#   PHONON_PYTHON     python interpreter with the deps installed
+#                     (default: .venv/bin/python when install.sh made one, else python3)
 #   PHONON_VENV       venv whose bin/python runs the engine (overrides PHONON_PYTHON)
 #   PHONON_PAUSE_SEC / PHONON_FINE_PAUSE_SEC / PHONON_INSERT / PHONON_NO_HUD / PHONON_TAP_SEC
 #   PHONON_LOG        log file (default ~/.cache/phonon-dictation/dictation.log)
@@ -19,8 +20,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -n "${PHONON_VENV:-}" ]; then
     PY="$PHONON_VENV/bin/python"
+elif [ -n "${PHONON_PYTHON:-}" ]; then
+    PY="$PHONON_PYTHON"
+elif [ -x "$HERE/.venv/bin/python" ]; then
+    PY="$HERE/.venv/bin/python"   # install.sh builds this
 else
-    PY="${PHONON_PYTHON:-python3}"
+    PY="python3"
 fi
 STATE="${XDG_CACHE_HOME:-$HOME/.cache}/phonon-dictation"
 PIDFILE="$STATE/engine.pid"

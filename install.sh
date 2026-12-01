@@ -56,6 +56,12 @@ else
     say "Setting up .venv (the model and torch download once, a few hundred MB)..."
     python3 -m venv "$VENV" || fail "could not create .venv; install python3-venv"
     "$VENV/bin/python" -m pip install --upgrade pip
+    # Dictation runs on the CPU: take the small CPU torch wheel instead of the
+    # multi-GB CUDA stack the default index pulls in. requirements.txt is happy
+    # with it already installed.
+    if ! "$VENV/bin/python" -m pip install torch --index-url https://download.pytorch.org/whl/cpu; then
+        say "note: CPU torch wheel unavailable, falling back to the default index"
+    fi
     "$VENV/bin/python" -m pip install -r "$HERE/requirements.txt"
     PYTHON="$VENV/bin/python"
 fi

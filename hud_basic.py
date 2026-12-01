@@ -38,8 +38,12 @@ class MiniHud(QWidget):
 
     def __init__(self):
         super().__init__()
+        # X11BypassWindowManagerHint keeps the pill out of the window manager:
+        # without it GNOME registers it as a window, pops the dash open on F9
+        # and the paste lands in the dash instead of the field being dictated.
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-                            | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
+                            | Qt.Tool | Qt.WindowDoesNotAcceptFocus
+                            | Qt.X11BypassWindowManagerHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)

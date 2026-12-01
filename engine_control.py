@@ -105,6 +105,10 @@ class EngineController:
             return False, detail[-1] if detail else f"engine action failed (exit {result.returncode})"
         return True, "engine " + verb
 
+    def is_ready(self) -> bool:
+        """True once the engine printed its ready line; loading takes ~45 s."""
+        return "ready:" in self.tail_log(20)
+
     # ------------------------------------------------------------------ log
     def tail_log(self, lines: int = 400) -> str:
         path = log_path()

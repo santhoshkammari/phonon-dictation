@@ -78,6 +78,16 @@ class EngineControlTests(unittest.TestCase):
         controller.remove_autostart()
         self.assertFalse(path.exists())
 
+    def test_is_ready_waits_for_the_ready_line(self):
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        controller = EngineController(self.repo)
+        path.write_text("loading phonon-2...\nphonon-2 ready in 46.6s\n", encoding="utf-8")
+        self.assertFalse(controller.is_ready())
+
+        path.write_text("phonon-2 ready in 46.6s\nready: hold F9 to dictate\n", encoding="utf-8")
+        self.assertTrue(controller.is_ready())
+
     def test_tail_log_returns_the_newest_lines(self):
         path = log_path()
         path.parent.mkdir(parents=True)

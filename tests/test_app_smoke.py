@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -75,6 +76,25 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(page.list.count(), 1)
         self.assertEqual(page.text.toPlainText(), "alpha beta gamma")
         self.assertEqual((transcript_directory() / "latest.txt").read_text().strip(), "alpha beta gamma")
+
+    def test_engine_starting_disables_the_button_until_ready(self):
+        window = self.window
+        running = mock.Mock(running=True, pid=4242)
+
+        window._starting = True
+        window._start_watch = time.monotonic()
+        window._set_engine_state(running)
+
+        self.assertEqual(window.engine_label.text(), "Engine starting")
+        self.assertEqual(window.engine_button.text(), "Starting…")
+        self.assertFalse(window.engine_button.isEnabled())
+
+        window._starting = False
+        window._set_engine_state(running)
+
+        self.assertEqual(window.engine_label.text(), "Engine running")
+        self.assertEqual(window.engine_button.text(), "Stop")
+        self.assertTrue(window.engine_button.isEnabled())
 
     def test_window_and_icon_load(self):
         self.assertFalse(self.window.windowIcon().isNull())

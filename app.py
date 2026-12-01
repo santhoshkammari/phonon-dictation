@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 from PyQt5.QtCore import QRect, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import (QColor, QDesktopServices, QFont, QIcon, QKeySequence,
@@ -542,7 +543,8 @@ class SettingsPage(QWidget):
             ("Final pause", self.pause_sec, "Quiet this long closes a window; its text is final."),
             ("Preview pause", self.fine_pause_sec, "Quiet this long triggers a background decode."),
             ("Insert method", self.insert, "Where the text lands at the cursor."),
-            ("Status pill", self.hud, "The small overlay at the top of the screen."),
+            ("Status pill", self.hud, "A small overlay at the top of the screen while you dictate. "
+                                      "Off by default: on some GNOME setups it fights the top bar."),
             ("Input device", self.device, "Microphone index; -1 means the system default."),
         )
         for label_text, widget, hint in rows:
@@ -822,6 +824,8 @@ class MainWindow(QMainWindow):
         self.settings = AppSettings.load()
         self.controller = EngineController(REPO_DIRECTORY)
         self._engine_state: EngineState | None = None
+        self._starting = False
+        self._start_watch = 0.0
         self._history_signature = None
         self._build()
         self._set_engine_state(self.controller.status())
@@ -962,16 +966,24 @@ class MainWindow(QMainWindow):
     def _set_engine_state(self, state: EngineState):
         self._engine_state = state
         running = state.running
-        self.status_dot.setStyleSheet(
-            f"background:{theme_color('green')}; border-radius:4px;" if running
-            else f"background:{theme_color('text-muted')}; border-radius:4px;"
-        )
-        self.engine_label.setText("Engine running" if running else "Engine stopped")
-        self.engine_hint.setText(
-            f"pid {state.pid} · hold or tap F9 to dictate" if running
-            else "Start it to dictate with F9"
-        )
-        self.engine_button.setText("Stop" if running else "Start")
+        starting = running and self._starting
+        if starting:
+            tint, label = theme_color("accent"), "Engine starting"
+            hint = "Loading Phonon-2 — about 45 s. F9 works when this turns green."
+            button, enabled = "Starting…", False
+        elif running:
+            tint, label = theme_color("green"), "Engine running"
+            hint = f"Hold or tap F9 · pid {state.pid}"
+            button, enabled = "Stop", True
+        else:
+            tint, label = theme_color("text-muted"), "Engine stopped"
+            hint = "Start it to dictate with F9"
+            button, enabled = "Start", True
+        self.status_dot.setStyleSheet(f"background:{tint}; border-radius:4px;")
+        self.engine_label.setText(label)
+        self.engine_hint.setText(hint)
+        self.engine_button.setText(button)
+        self.engine_button.setEnabled(enabled)
         if hasattr(self, "settings_page"):
             self.settings_page.set_engine_state(state)
 
@@ -986,8 +998,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Starting the engine — the model loads in about 45 s…")
         QApplication.processEvents()
         ok, message = self.controller.start(self.settings)
-        self.engine_button.setEnabled(True)
+        self._starting = ok
+        self._start_watch = time.monotonic()
         if not ok:
+            self.engine_button.setEnabled(True)
             QMessageBox.warning(self, "Could not start the engine", message)
         self.statusBar().showMessage(message, 5000)
         QTimer.singleShot(400, self.poll)
@@ -997,6 +1011,7 @@ class MainWindow(QMainWindow):
         self.engine_button.setEnabled(False)
         QApplication.processEvents()
         ok, message = self.controller.stop()
+        self._starting = False
         self.engine_button.setEnabled(True)
         if not ok:
             QMessageBox.warning(self, "Could not stop the engine", message)
@@ -1008,8 +1023,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Restarting the engine…")
         QApplication.processEvents()
         ok, message = self.controller.restart(self.settings)
-        self.engine_button.setEnabled(True)
+        self._starting = ok
+        self._start_watch = time.monotonic()
         if not ok:
+            self.engine_button.setEnabled(True)
             QMessageBox.warning(self, "Could not restart the engine", message)
         self.statusBar().showMessage(message, 5000)
         QTimer.singleShot(400, self.poll)
@@ -1036,7 +1053,19 @@ class MainWindow(QMainWindow):
 
     def poll(self):
         try:
-            self._set_engine_state(self.controller.status())
+            state = self.controller.status()
+            if state.running and self._starting:
+                if self.controller.is_ready():
+                    self._starting = False
+                    self.statusBar().showMessage("Engine ready — hold or tap F9", 6000)
+                elif time.monotonic() - self._start_watch > 150:
+                    self._starting = False
+                    self.statusBar().showMessage(
+                        "The engine has not reported ready — see Engine log", 9000
+                    )
+            elif not state.running:
+                self._starting = False
+            self._set_engine_state(state)
         except Exception as error:  # keep the window usable if /proc is odd
             print(f"engine status failed: {error!r}", file=sys.stderr, flush=True)
         signature = self._signature()
