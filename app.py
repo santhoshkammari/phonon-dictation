@@ -38,7 +38,7 @@ from transcripts import (
 
 STYLE = STYLESHEET
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 RETENTION_DAYS = 2
 REPO_DIRECTORY = Path(__file__).resolve().parent
 PROJECT_URL = "https://github.com/santhoshkammari/phonon-dictation"
@@ -543,8 +543,7 @@ class SettingsPage(QWidget):
             ("Final pause", self.pause_sec, "Quiet this long closes a window; its text is final."),
             ("Preview pause", self.fine_pause_sec, "Quiet this long triggers a background decode."),
             ("Insert method", self.insert, "Where the text lands at the cursor."),
-            ("Status pill", self.hud, "A small overlay at the top of the screen while you dictate. "
-                                      "Off by default: on some GNOME setups it fights the top bar."),
+            ("Status pill", self.hud, "A small overlay under the top bar while you dictate."),
             ("Input device", self.device, "Microphone index; -1 means the system default."),
         )
         for label_text, widget, hint in rows:

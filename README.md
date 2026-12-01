@@ -154,9 +154,9 @@ A small dark pill at the top-centre of the screen shows state:
 Click-through, never takes focus, disappears when the job is done.
 Disable with `--no-hud` or `PHONON_NO_HUD=1`.
 
-The desktop app leaves the pill **off by default** (`Settings → Status pill`
-turns it on). On a stock GNOME desktop a top-level pill window can make the
-dash open on F9, which then takes the paste, so the safe default is no pill.
+The pill is override-redirect and sits just under the top bar: it never
+registers with the window manager, so pressing F9 cannot open the dash or
+take the paste.
 
 ## Options
 

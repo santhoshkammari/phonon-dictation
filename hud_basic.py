@@ -22,7 +22,10 @@ from PyQt5.QtWidgets import QApplication, QWidget, QDesktopWidget
 
 WINDOW_W = 170
 WINDOW_H = 40
-TOP_OFFSET = 12
+# Below the top bar strip. At the very top edge the pill overlaps a hidden
+# GNOME top bar (hidetopbar and friends), which then stays revealed with the
+# focused window's name sitting over the pill.
+TOP_OFFSET = 60
 
 _STYLES = {
     "listening": ("Listening…", QColor(255, 69, 58)),

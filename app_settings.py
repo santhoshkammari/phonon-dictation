@@ -31,10 +31,7 @@ class AppSettings:
     pause_sec: float = 1.0
     fine_pause_sec: float = 0.3
     insert: str = "paste"          # paste | type
-    # Off by default: the pill is a top-level X11 window, and some GNOME
-    # setups (hidden top bar, dash extensions) pop it over the pill on F9.
-    # Dictation never needs it; Settings can turn it back on.
-    hud: bool = False
+    hud: bool = True
     device: int | None = None      # None = system default
 
     def engine_args(self) -> list[str]:
