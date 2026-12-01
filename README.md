@@ -111,7 +111,7 @@ cd phonon-dictation
 ./install.sh
 ```
 
-Or download **`phonon-dictation-2.1.0.tar.gz`** from the
+Or download **`phonon-dictation-2.1.1.tar.gz`** from the
 [latest release](https://github.com/santhoshkammari/phonon-dictation/releases/latest),
 unpack it, and run `./install.sh` in that folder.
 
