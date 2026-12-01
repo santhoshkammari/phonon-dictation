@@ -97,6 +97,33 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(window.engine_button.text(), "Stop")
         self.assertTrue(window.engine_button.isEnabled())
 
+    def test_a_running_engine_with_other_flags_is_called_out(self):
+        from pathlib import Path
+
+        from engine_control import EngineState
+
+        window = self.window
+        window.settings.hotkey = "f9"
+        other = EngineState(True, 4242, Path("/tmp/pid"), Path("/tmp/log"),
+                            ["python", "dictate.py", "--hotkey", "ctrl+space"])
+
+        with mock.patch.object(window.controller, "running_hotkey",
+                               return_value="Ctrl+Space"):
+            window._set_engine_state(other)
+
+        self.assertIn("another shortcut", window.engine_label.text())
+        self.assertIn("Ctrl+Space", window.engine_hint.text())
+        self.assertIn("F9", window.engine_hint.text())
+
+        matching = EngineState(True, 4242, Path("/tmp/pid"), Path("/tmp/log"),
+                               ["python", "dictate.py", "--hotkey", "f9",
+                                "--tap-sec", "0.4", "--pause-sec", "1",
+                                "--fine-pause-sec", "0.3", "--insert", "paste",
+                                "--hotkey", "f9"])
+        with mock.patch.object(window.controller, "running_hotkey", return_value="F9"):
+            window._set_engine_state(matching)
+        self.assertEqual(window.engine_label.text(), "Engine running")
+
     def test_window_and_icon_load(self):
         self.assertFalse(self.window.windowIcon().isNull())
         self.assertTrue(self.window.windowTitle())

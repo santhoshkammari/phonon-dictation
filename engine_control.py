@@ -6,9 +6,10 @@ same ~/.cache/phonon-dictation files start.sh uses.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -41,6 +42,7 @@ class EngineState:
     pid: int | None
     pid_path: Path
     log_path: Path
+    argv: list[str] = field(default_factory=list)
 
 
 class EngineController:
@@ -58,7 +60,36 @@ class EngineController:
     # --------------------------------------------------------------- state
     def status(self) -> EngineState:
         pid = self._running_pid()
-        return EngineState(pid is not None, pid, pid_path(), log_path())
+        return EngineState(pid is not None, pid, pid_path(), log_path(),
+                           self._argv(pid) if pid is not None else [])
+
+    def running_hotkey(self) -> str:
+        """The shortcut the running engine actually holds, or '' when unknown."""
+        return self.hotkey_in(self.running_argv())
+
+    @staticmethod
+    def hotkey_in(argv: list[str]) -> str:
+        if "--hotkey" in argv:
+            index = argv.index("--hotkey")
+            if index + 1 < len(argv):
+                try:
+                    return hotkey.label(argv[index + 1])
+                except ValueError:
+                    return argv[index + 1]
+        return hotkey.label(hotkey.DEFAULT) if argv else ""
+
+    def running_argv(self) -> list[str]:
+        """The command line of the running engine, empty when it is not up."""
+        pid = self._running_pid()
+        return self._argv(pid) if pid is not None else []
+
+    @staticmethod
+    def _argv(pid: int) -> list[str]:
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            return []
+        return [part.decode(errors="replace") for part in raw.split(b"\0") if part]
 
     def _running_pid(self) -> int | None:
         pid = _read_pid(pid_path())
@@ -123,6 +154,14 @@ class EngineController:
     def is_ready(self) -> bool:
         """True once the engine printed its ready line; loading takes ~45 s."""
         return "ready:" in self.tail_log(20)
+
+    def startup_error(self) -> str:
+        """The engine's own last words when it could not take the shortcut."""
+        for line in reversed(self.tail_log(120).splitlines()):
+            line = _ANSI_PATTERN.sub("", line).strip()
+            if line.startswith("cannot grab") or line.startswith("cannot use hotkey"):
+                return line
+        return ""
 
     # ------------------------------------------------------------------ log
     def tail_log(self, lines: int = 400) -> str:
@@ -197,6 +236,9 @@ def _find_engine(repo_directory: Path) -> int | None:
 
 def _remove_pid_file() -> None:
     pid_path().unlink(missing_ok=True)
+
+
+_ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _desktop_quote(value: str) -> str:

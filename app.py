@@ -713,6 +713,8 @@ class SettingsPage(QWidget):
             self.hotkey_edit.setFocus()
             return
         settings = self.collect()
+        previous = self.main.settings
+        shortcut_changed = settings.hotkey != previous.hotkey
         try:
             settings.save()
             if self.autostart.isChecked():
@@ -726,6 +728,14 @@ class SettingsPage(QWidget):
         QTimer.singleShot(3000, lambda: self.saved_label.setText(""))
         if restart:
             self.main.restart_engine()
+        elif shortcut_changed and self.main.controller.status().running:
+            # Saving alone cannot move the X11 grab: say which key the engine
+            # still holds, so it is obvious why the new one does nothing.
+            current = self.main.controller.running_hotkey() or "the old shortcut"
+            self.main.statusBar().showMessage(
+                f"{hotkey.label(settings.hotkey)} saved — the engine still uses "
+                f"{current}; press Restart", 9000
+            )
         else:
             self.main.statusBar().showMessage("Settings saved", 3500)
 
@@ -1041,18 +1051,38 @@ class MainWindow(QMainWindow):
             self.history_page.refresh()
 
     # ------------------------------------------------------------- engine
+    def _settings_applied(self, state: EngineState) -> bool:
+        """True when the running engine was launched with the saved flags."""
+        if not state.running:
+            return True
+        argv = getattr(state, "argv", None)
+        if not isinstance(argv, list) or not argv:
+            return True
+        return all(flag in argv for flag in self.settings.engine_args())
+
     def _set_engine_state(self, state: EngineState):
         self._engine_state = state
         running = state.running
         starting = running and self._starting
         shortcut = hotkey.label(self.settings.hotkey)
+        engine_shortcut = self.controller.running_hotkey() if running else ""
+        stale_shortcut = bool(engine_shortcut) and engine_shortcut != shortcut
         if starting:
             tint, label = theme_color("accent"), "Engine starting"
             hint = f"Loading Phonon-2 — about 45 s. {shortcut} works when this turns green."
             button, enabled = "Starting…", False
+        elif stale_shortcut:
+            # The engine holds another key: Settings says one thing and the
+            # keyboard does another. Name both, so the fix is obvious.
+            tint, label = theme_color("accent"), "Engine holds another shortcut"
+            hint = (f"It is using {engine_shortcut}. Restart the engine to dictate "
+                    f"with {shortcut}.")
+            button, enabled = "Stop", True
         elif running:
             tint, label = theme_color("green"), "Engine running"
             hint = f"Hold or tap {shortcut} · pid {state.pid}"
+            if not self._settings_applied(state):
+                hint += " — restart to apply the other saved settings"
             button, enabled = "Stop", True
         else:
             tint, label = theme_color("text-muted"), "Engine stopped"
@@ -1116,9 +1146,17 @@ class MainWindow(QMainWindow):
         state = self.controller.status()
         self._set_engine_state(state)
         if not state.running:
+            reason = self.controller.startup_error()
             self.statusBar().showMessage(
-                "The engine exited during startup — see Engine log", 9000
+                reason or "The engine exited during startup — see Engine log", 12000
             )
+            if reason:
+                QMessageBox.warning(
+                    self, "The shortcut could not be used",
+                    f"The engine could not take the dictation shortcut.\n\n{reason}\n\n"
+                    "Choose another shortcut in Settings, or close the app that owns "
+                    "this one, then start the engine again.",
+                )
 
     # --------------------------------------------------------------- poll
     def _signature(self):

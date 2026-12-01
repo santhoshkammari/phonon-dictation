@@ -62,6 +62,21 @@ class EngineControlTests(unittest.TestCase):
         self.assertIn("already running", message)
         run.assert_not_called()
 
+    def test_running_hotkey_reads_the_engine_command_line(self):
+        controller = EngineController(self.repo)
+
+        with mock.patch.object(controller, "running_argv", return_value=[
+                "/usr/bin/python", "dictate.py", "--insert", "paste",
+                "--hotkey", "alt+shift+d"]):
+            self.assertEqual(controller.running_hotkey(), "Alt+Shift+D")
+
+        with mock.patch.object(controller, "running_argv",
+                               return_value=["/usr/bin/python", "dictate.py"]):
+            self.assertEqual(controller.running_hotkey(), "Ctrl+Space")
+
+        with mock.patch.object(controller, "running_argv", return_value=[]):
+            self.assertEqual(controller.running_hotkey(), "")
+
     def test_restart_waits_for_the_old_engine_to_exit(self):
         controller = EngineController(self.repo)
         running = mock.Mock(running=True, pid=999999)
@@ -75,6 +90,21 @@ class EngineControlTests(unittest.TestCase):
 
         self.assertTrue(ok, message)
         wait.assert_called_once_with(999999)
+
+    def test_startup_error_reports_a_shortcut_that_could_not_be_grabbed(self):
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("loading phonon-2...\nready: hold F9 to dictate\n", encoding="utf-8")
+        controller = EngineController(self.repo)
+        self.assertEqual(controller.startup_error(), "")
+
+        path.write_text(
+            "loading phonon-2...\n"
+            "\x1b[91mcannot grab F9: another app owns the shortcut\x1b[0m\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(controller.startup_error(),
+                         "cannot grab F9: another app owns the shortcut")
 
     def test_autostart_file_runs_start_sh_with_flags(self):
         controller = EngineController(self.repo, python="/opt/venv/bin/python")
