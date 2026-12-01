@@ -107,9 +107,7 @@ class AppSmokeTests(unittest.TestCase):
         other = EngineState(True, 4242, Path("/tmp/pid"), Path("/tmp/log"),
                             ["python", "dictate.py", "--hotkey", "ctrl+space"])
 
-        with mock.patch.object(window.controller, "running_hotkey",
-                               return_value="Ctrl+Space"):
-            window._set_engine_state(other)
+        window._set_engine_state(other)
 
         self.assertIn("another shortcut", window.engine_label.text())
         self.assertIn("Ctrl+Space", window.engine_hint.text())
@@ -120,8 +118,7 @@ class AppSmokeTests(unittest.TestCase):
                                 "--tap-sec", "0.4", "--pause-sec", "1",
                                 "--fine-pause-sec", "0.3", "--insert", "paste",
                                 "--hotkey", "f9"])
-        with mock.patch.object(window.controller, "running_hotkey", return_value="F9"):
-            window._set_engine_state(matching)
+        window._set_engine_state(matching)
         self.assertEqual(window.engine_label.text(), "Engine running")
 
     def test_window_and_icon_load(self):

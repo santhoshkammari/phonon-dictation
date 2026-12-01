@@ -1065,7 +1065,9 @@ class MainWindow(QMainWindow):
         running = state.running
         starting = running and self._starting
         shortcut = hotkey.label(self.settings.hotkey)
-        engine_shortcut = self.controller.running_hotkey() if running else ""
+        argv = getattr(state, "argv", None)
+        engine_shortcut = (self.controller.hotkey_in(argv)
+                           if running and isinstance(argv, list) else "")
         stale_shortcut = bool(engine_shortcut) and engine_shortcut != shortcut
         if starting:
             tint, label = theme_color("accent"), "Engine starting"
