@@ -157,6 +157,41 @@ class LiveDecoderTests(unittest.TestCase):
         self.assertEqual(calls[before - 1], 6.7)   # the last speculative decode covered 0..6.7 s
         self.assertEqual(done[0].text, "6.7 1.1")  # 0.1 s of the pause + 1 s of speech
 
+    def test_release_decodes_context_before_the_seam_and_splices_by_word_times(self):
+        rng = np.random.default_rng(0)
+
+        def speech(seconds):
+            return (rng.normal(0, 0.05, int(seconds * SR))).astype(np.float32)
+
+        audio = np.concatenate([speech(3), quiet(0.4), speech(3), quiet(0.4), speech(1)])
+        offsets = {audio[i:i + CHUNK].tobytes(): i for i in range(0, len(audio), CHUNK)}
+        calls = []
+
+        def decode(clip):
+            start = offsets[clip[:CHUNK].tobytes()] / SR
+            calls.append((start, len(clip) / SR))
+            # a word every 0.5 s of the session, timed from the clip start
+            first = int(np.ceil(start * 2 - 1e-9))
+            return [(f"w{k / 2:g}", k / 2 - start, k / 2 - start + 0.2)
+                    for k in range(first, int((start + len(clip) / SR) * 2 + 1e-9) + 1)
+                    if k / 2 < start + len(clip) / SR]
+
+        decoder, done, finished = self.make(decode=decode)
+        session = decoder.start()
+        for c in chunked(audio):
+            decoder.feed(session, c)
+            time.sleep(0.002)
+        for _ in range(100):
+            if session.windows[0].covered >= int(6.7 * SR):
+                break
+            time.sleep(0.01)
+        decoder.finish(session)
+        self.assertTrue(finished.wait(5))
+        start, seconds = calls[-1]
+        self.assertAlmostEqual(start, 4.7)               # 2 s before the seam at 6.7 s
+        self.assertAlmostEqual(seconds, 3.1)             # the context + the rest
+        self.assertEqual(done[0].text, " ".join(f"w{k / 2:g}" for k in range(16)))  # each word once, in order
+
     def test_closed_window_text_comes_from_one_decode_of_the_window(self):
         decoder, done, finished = self.make()
         session = decoder.start()

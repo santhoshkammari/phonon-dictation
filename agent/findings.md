@@ -80,7 +80,8 @@ release stays short. No segment was still queued at release, so the decoder keep
 ## Strategy sweep and two-tier (2026-11-25, `bench/eval.py`, full table in bench/RESULTS.md)
 
 34 one-minute TED dictations, simulated release latency with a fitted decode-cost model:
-whole 2.92% WER / 2.96 s median; first live branch 4.12% / 0.34 s; **two-tier 3.05% / 0.17 s** (shipped here).
+whole 2.92% WER / 2.96 s median; first live branch 4.12% / 0.34 s; **two-tier 3.05% / 0.17 s**; with the release tail decoded with 2 s of context and spliced by word timings,
+**2.91% / 0.25 s** (shipped, 2026-12-07; bench/RESULTS.md).
 Accuracy depends on where the seams fall: cut only at ≥1 s pauses. Typing became the bottleneck after that;
 clipboard paste fixes it (bench/RESULTS-speed.md). The laptop is shared and often loaded (load 15, swap full):
 never trust single wall-clock timings; use the cost model or repeat runs.

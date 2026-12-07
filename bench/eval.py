@@ -186,6 +186,27 @@ class Decoder:
     def cost(self, audio, measured):
         return measured if self.wall else COST_PER_CALL + COST_PER_SEC * len(audio) / SR
 
+    def decode_words(self, audio, pad=0.0):
+        """([(word, start_s, end_s)], seconds) with `pad` s of digital silence in front; times count from audio[0]."""
+        self._db.execute("create table if not exists w (key text primary key, words text, seconds real)")
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        key = self.key(audio, f"words-pad{pad:g}")
+        padded = np.concatenate([np.zeros(int(pad * SR), dtype=np.float32), audio]) if pad else audio
+        hit = self._db.execute("select words, seconds from w where key=?", (key,)).fetchone()
+        if hit:
+            return [tuple(w) for w in json.loads(hit[0])], self.cost(padded, hit[1])
+        speech = self.speech
+        start = time.perf_counter()
+        transcript = speech.transcribe_array_detailed(padded)
+        seconds = time.perf_counter() - start
+        words = [(w["text"].strip(), w["start"] - pad, w["end"] - pad) for w in transcript.words if w["text"].strip()]
+        if not transcript.timed:
+            raise RuntimeError("engine produced no word timings")
+        self._db.execute("insert or replace into w values (?,?,?)", (key, json.dumps(words), seconds))
+        self._db.commit()
+        self.fresh += 1
+        return words, self.cost(padded, seconds)
+
 
 # ----------------------------------------------------------- strategies
 @dataclass
@@ -391,7 +412,109 @@ def progressive(decoder, audio, pieces, windows, release="suffix"):
     return Result(text, free - release_t, cpu, len(pieces), len(text))
 
 
-STRATEGIES = {"whole": whole, "live": live, "ctxnorm": ctxnorm, "rolling": rolling, "tiered": tiered}
+def whole2(decoder, audio, pad=0.0):
+    """whole() through the timed decode, optionally with leading silence."""
+    words, seconds = decoder.decode_words(audio, pad)
+    text = " ".join(t for t, _, _ in words)
+    return Result(text, seconds, seconds, 1, len(text))
+
+
+def tiered2(decoder, audio, pad=0.0, release="suffix", ctx=2.0, splice=0.15, shift=0.0,
+            fine_pause=0.3, fine_min=2.0, **coarse):
+    """tiered() with word timings, so the release seam can be decoded with context and spliced.
+
+    pad      seconds of digital silence in front of every decode
+    release  suffix: decode only the uncovered rest (tiered default)
+             full:   re-decode the whole last window
+             ctx:    decode the rest plus `ctx` s of audio before it; keep the prefix's words that start
+                     before (seam - splice) and the new decode's words that start after it
+    shift    move each final cut `shift` s back into its pause, so the next window starts in silence
+    """
+    coarse.setdefault("pause_sec", 1.0)
+    shift_n = int(shift * SR)
+    raw_coarse = [end for _, end in cut_pieces(audio, **coarse)]
+    coarse_ends = [end - shift_n if end < len(audio) else end for end in raw_coarse]
+    ready_at = {end - shift_n: end / SR for end in raw_coarse}
+    fine_ends = [end for _, end in cut_pieces(audio, pause_sec=fine_pause, min_segment_sec=fine_min)]
+    ends = sorted(set(coarse_ends) | set(fine_ends))
+    pieces, start = [], 0
+    for end in ends:
+        if end > start:
+            pieces.append((start, end))
+            start = end
+    windows, current, boundaries = [], [], set(coarse_ends)
+    for index, (_, end) in enumerate(pieces):
+        current.append(index)
+        if end in boundaries:
+            windows.append(current)
+            current = []
+    if current:
+        windows.append(current)
+
+    window_of = {piece: w for w, members in enumerate(windows) for piece in members}
+    release_t = len(audio) / SR
+
+    def span(w, first, last):
+        return pieces[windows[w][first]][0], pieces[windows[w][last]][1]
+
+    def words_of(lo, hi):
+        from live_decode import pad_short
+        return decoder.decode_words(pad_short(audio[lo:hi]), pad)
+
+    requests = sorted((ready_at.get(pieces[i][1], pieces[i][1] / SR), window_of[i], windows[window_of[i]].index(i))
+                      for i in range(len(pieces) - 1))
+    done: dict[int, tuple[int, list]] = {}
+    pending: dict[int, int] = {}
+    free, cursor, cpu = 0.0, 0, 0.0
+    while True:
+        while cursor < len(requests) and requests[cursor][0] <= free:
+            _, w, k = requests[cursor]
+            pending[w] = k
+            cursor += 1
+        if not pending:
+            if cursor == len(requests):
+                break
+            free = requests[cursor][0]
+            continue
+        if free >= release_t:
+            break
+        w = min(pending)
+        k = pending.pop(w)
+        lo, hi = span(w, 0, k)
+        words, seconds = words_of(lo, hi)
+        done[w] = (k, words)
+        free += seconds
+        cpu += seconds
+
+    texts = []
+    free = max(free, release_t)
+    for w, members in enumerate(windows):
+        covered, words = done.get(w, (-1, []))
+        last = len(members) - 1
+        w_lo, w_hi = span(w, 0, last)
+        if covered < last:
+            seam = pieces[members[covered + 1]][0]
+            if release == "full" or covered < 0:
+                words, seconds = words_of(w_lo, w_hi)
+            elif release == "ctx":
+                lo = max(w_lo, seam - int(ctx * SR))
+                new, seconds = words_of(lo, w_hi)
+                cut = (seam - w_lo) / SR - splice
+                words = ([x for x in words if x[1] < cut]
+                         + [(t, s + (lo - w_lo) / SR, e + (lo - w_lo) / SR) for t, s, e in new
+                            if s + (lo - w_lo) / SR >= cut])
+            else:
+                new, seconds = words_of(seam, w_hi)
+                words = words + [(t, s + (seam - w_lo) / SR, e) for t, s, e in new]
+            free += seconds
+            cpu += seconds
+        texts.append(" ".join(t for t, _, _ in words))
+    text = " ".join(t for t in texts if t)
+    return Result(text, free - release_t, cpu, len(pieces), len(text))
+
+
+STRATEGIES = {"whole": whole, "live": live, "ctxnorm": ctxnorm, "rolling": rolling, "tiered": tiered,
+              "tiered2": tiered2, "whole2": whole2}
 
 
 def parse_strategy(spec):

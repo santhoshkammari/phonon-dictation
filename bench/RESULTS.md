@@ -70,3 +70,31 @@ Pooled WER over these 261 words: 2.68% v1, 3.07% two-tier (one extra error).
 Not tried yet: splicing the release decode onto the window text with one piece of overlap (`release=overlap`
 in exp/context), a minimum amount of new audio per speculative decode (lower CPU), held-out ted-test and
 LibriSpeech confirmation.
+
+## The release seam (2026-12-07, `tiered2`)
+
+`tiered2` is `tiered` with word timings, so the release decode can take context and be spliced. Same data
+(ted-dev, 4 talks, 34 sessions), same cost model.
+
+```
+python bench/eval.py --strategy "whole2()" "tiered2()" "tiered2(release=ctx,ctx=2.0)"
+```
+
+| strategy | what it does | WER | latency p50 | p90 | max | cpu/s |
+|---|---|---|---|---|---|---|
+| `whole2()` | decode everything after release | 2.92% | 2.96 s | 3.24 s | 3.39 s | 0.049 |
+| `tiered2()` | the rest after the last speculative decode, decoded alone | 3.05% | 0.17 s | 0.93 s | 1.34 s | 0.177 |
+| `tiered2(release=full)` | re-decode the whole last window | 2.91% | 0.93 s | 1.94 s | 2.64 s | 0.189 |
+| `tiered2(release=ctx,ctx=1.0)` | the rest + 1 s before the seam, spliced by word start times | 2.92% | 0.22 s | 0.97 s | 1.36 s | 0.178 |
+| **`tiered2(release=ctx,ctx=2.0)`** | **the rest + 2 s before the seam (shipped)** | **2.91%** | **0.25 s** | 1.01 s | 1.41 s | 0.179 |
+| `tiered2(release=ctx,ctx=4.0)` | the rest + 4 s | 2.91% | 0.35 s | 1.11 s | 1.51 s | 0.180 |
+| `tiered2(release=ctx,ctx=2.0,pad=0.25)` | + 0.25 s digital silence before every decode | 3.00% | 0.27 s | 1.04 s | 1.44 s | 0.183 |
+| `tiered2(release=ctx,ctx=2.0,shift=0.5)` | final cuts moved 0.5 s back into the pause | 3.86% | 0.26 s | 1.04 s | 1.44 s | 0.174 |
+
+- The whole 0.13-point gap between `tiered` and `whole` was the release seam: the tail decoded cold, mid-phrase,
+  with its own mel normalization (in the wild: "without l losing the Speed."). 1-2 s of context closes it.
+- The splice point is 0.15 s before the seam, inside the short pause that made the seam, so the two decodes
+  agree on which side a word falls.
+- Leading digital silence and moving the final cuts into the pause both hurt; not shipped.
+- Not tried: greedy TDT is the only decoder on the CPU engine (no beam search); hotwords for names and
+  jargon; the Phonon-2.5 English model.

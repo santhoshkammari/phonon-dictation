@@ -9,9 +9,12 @@ Two cut levels run over the microphone stream:
   background decode of the window so far.
 
 On release, only the audio after the last finished speculative decode is left
-to decode, usually the last second or two. Measured on 34 one-minute TED
-dictations: 3.05% WER (2.92% when the whole recording is decoded after release)
-with a median 0.17 s from release to text (2.96 s before).
+to decode, usually the last second or two. That rest is decoded together with
+the 2 s before it and spliced onto the earlier text by word timings, so the
+tail does not start cold mid-phrase. Measured on 34 one-minute TED dictations:
+2.91% WER, the same as decoding the whole recording after release (2.92%), with
+a median 0.25 s from release to text (2.96 s before; 3.05% WER and 0.17 s when
+the rest was decoded alone).
 
 Nothing is dropped: windows are contiguous slices of the stream, and every
 session's raw audio is appended to an owner-only .pcm file that is deleted
@@ -28,6 +31,8 @@ from pathlib import Path
 import numpy as np
 
 SR = 16000
+RELEASE_CONTEXT_SEC = 2.0  # audio before the release seam decoded again with the rest
+SPLICE_SEC = 0.15          # splice this far before the seam: inside the short pause that made it
 MIN_DECODE_SAMPLES = SR // 2  # the C encoder fails (rc=-1) on clips under ~0.1 s; pad short ones with silence
 
 
@@ -122,13 +127,17 @@ class TieredSegmenter:
 
 @dataclass
 class Window:
-    """A stretch of a session between two final cuts; `text` covers audio[start:covered]."""
+    """A stretch of a session between two final cuts; `text` covers audio[start:covered].
+
+    `words` are (word, start_s, end_s) from the session start when the decoder
+    gives timings, else None."""
 
     start: int
     end: int | None = None        # None while it is still being recorded
     covered: int = 0
     text: str = ""
     wanted: int | None = None     # newest speculative (or closing) decode request
+    words: list | None = None
 
     def __post_init__(self):
         self.covered = self.start
@@ -182,16 +191,22 @@ class Session:
 class LiveDecoder:
     """One background thread that decodes speculative prefixes while recording and the rest on release.
 
-    `decode(audio) -> str` is called only from this thread, so the model never
-    runs two decodes at once. Work goes to the oldest session first: a released
+    `decode(audio)` returns the text, or a list of (word, start_s, end_s) with
+    times from the start of `audio`; with timings, the release decode of an
+    already covered window takes `release_context_sec` of audio before its seam
+    and is spliced by word start times. It is called only from this thread, so
+    the model never runs two decodes at once. Work goes to the oldest session first: a released
     session is finished before the next recording's speculative decodes. Within
     a session the oldest window with a request goes first, and only its newest
     request is decoded. `on_done(session)` runs on this thread after the
     session's last decode; sessions complete in the order they were finished.
     """
 
-    def __init__(self, decode, on_done, audio_dir: Path | None = None, segmenter_factory=TieredSegmenter):
+    def __init__(self, decode, on_done, audio_dir: Path | None = None, segmenter_factory=TieredSegmenter,
+                 release_context_sec: float = RELEASE_CONTEXT_SEC, splice_sec: float = SPLICE_SEC):
         self._decode = decode
+        self._context = int(release_context_sec * SR)
+        self._splice = splice_sec
         self._on_done = on_done
         self._audio_dir = audio_dir
         self._segmenter_factory = segmenter_factory
@@ -247,19 +262,26 @@ class LiveDecoder:
 
     # ------------------------------------------------------ decode side
     def _next_job(self):
-        """(session, window, start, end, replace) to decode, (session, None, ...) to complete, or None."""
+        """(session, window, start, end, mode) to decode, (session, None, ...) to complete, or None.
+
+        mode: "replace" (a decode from the window start), "append" (the uncovered rest alone) or
+        "splice" (the rest plus context before the seam, joined by word timings)."""
         for session in self._sessions:
             if session.finished:
                 if not session.discarded:
                     for window in session.windows:
                         if window.covered < window.end:
                             window.wanted = None
-                            return session, window, window.covered, window.end, False
-                return session, None, 0, 0, False
+                            if (window.covered > window.start and window.words is not None
+                                    and self._context > 0):
+                                start = max(window.start, window.covered - self._context)
+                                return session, window, start, window.end, "splice"
+                            return session, window, window.covered, window.end, "append"
+                return session, None, 0, 0, None
             for window in session.windows:
                 if window.wanted is not None and window.wanted > window.covered:
                     end, window.wanted = window.wanted, None
-                    return session, window, window.start, end, True
+                    return session, window, window.start, end, "replace"
             return None  # an unfinished session blocks newer ones
         return None
 
@@ -270,7 +292,7 @@ class LiveDecoder:
                 while job is None:
                     self._cond.wait()
                     job = self._next_job()
-                session, window, start, end, replace = job
+                session, window, start, end, mode = job
                 if window is None:
                     self._sessions.remove(session)
                 else:
@@ -279,19 +301,26 @@ class LiveDecoder:
                 self._complete(session)
                 continue
             try:
-                text = self._decode(pad_short(audio)).strip()
+                text, words = _result(self._decode(pad_short(audio)), start / SR)
             except Exception as error:  # the audio file stays; a later decode may still cover this
-                if not replace:
+                if mode != "replace":
                     with self._cond:
                         session.errors.append(f"{type(error).__name__}: {error}")
                         window.covered = end
                 continue
             with self._cond:
-                if replace:   # a decode of the window from its start up to `end`
+                if mode == "replace":   # a decode of the window from its start up to `end`
                     if end > window.covered:
-                        window.text, window.covered = text, end
-                else:         # the uncovered rest, appended
+                        window.text, window.words, window.covered = text, words, end
+                elif mode == "splice" and words is not None:
+                    cut = window.covered / SR - self._splice
+                    window.words = ([w for w in window.words if w[1] < cut]
+                                    + [w for w in words if w[1] >= cut])
+                    window.text = " ".join(w[0] for w in window.words)
+                    window.covered = end
+                else:                   # the uncovered rest, appended
                     window.text = f"{window.text} {text}".strip()
+                    window.words = window.words + words if window.words is not None and words is not None else None
                     window.covered = end
 
     def _complete(self, session: Session):
@@ -299,6 +328,14 @@ class LiveDecoder:
             self._on_done(session)
         except Exception as error:
             print(f"live decoder: on_done failed: {error!r}", flush=True)
+
+
+def _result(decoded, offset_s: float):
+    """(text, words with times from the session start, or None) from what `decode` returned."""
+    if isinstance(decoded, str):
+        return decoded.strip(), None
+    words = [(str(w).strip(), s + offset_s, e + offset_s) for w, s, e in decoded if str(w).strip()]
+    return " ".join(w[0] for w in words), words
 
 
 def _private_tempfile(directory: Path):

@@ -95,9 +95,18 @@ _lock = threading.Lock()  # decode one clip at a time
 print(f"phonon-2 ready in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
 
 
-def decode(audio: np.ndarray) -> str:
+def decode_text(audio: np.ndarray) -> str:
     with _lock:
         return speech.transcribe_array(audio)[0].strip()
+
+
+def decode(audio: np.ndarray):
+    """[(word, start_s, end_s)] so the live decoder can splice its release decode; the text if untimed."""
+    with _lock:
+        transcript = speech.transcribe_array_detailed(audio)
+    if not transcript.timed:
+        return transcript.text.strip()
+    return [(w["text"], w["start"], w["end"]) for w in transcript.words]
 
 
 # ------------------------------------------------------------- typing
@@ -214,7 +223,7 @@ def recover_audio(paths):
     """Transcribe sessions a crash left behind; save them as transcripts, do not type them."""
     for path in paths:
         try:
-            text = decode(pad_short(read_pcm16(path))) if path.stat().st_size else ""
+            text = decode_text(pad_short(read_pcm16(path))) if path.stat().st_size else ""
             if text:
                 save_transcript(transcript_directory(), text, TRANSCRIPT_RETENTION_DAYS)
             path.unlink()

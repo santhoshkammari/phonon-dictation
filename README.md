@@ -20,7 +20,7 @@ Hold a key, speak, release — the words land at your cursor.
 
 ## Speed
 
-<img src="docs/speed.svg" width="100%" alt="Median delay from releasing the key to the text: 2.96 s in v1, 0.17 s in v2">
+<img src="docs/speed.svg" width="100%" alt="Median delay from releasing the key to the text: 2.96 s in v1, 0.25 s in v2">
 
 v2 decodes while you speak, so releasing the key leaves only the last second
 or two to finish. Measured on 34 one-minute dictations cut from TED talks
@@ -28,9 +28,9 @@ or two to finish. Measured on 34 one-minute dictations cut from TED talks
 
 | | v1 | v2 |
 |---|---|---|
-| word error rate | 2.92% | 3.05% |
-| release → text decoded, median | 2.96 s | **0.17 s** |
-| release → text decoded, 90th percentile | 3.24 s | 0.93 s |
+| word error rate | 2.92% | 2.91% |
+| release → text decoded, median | 2.96 s | **0.25 s** |
+| release → text decoded, 90th percentile | 3.24 s | 1.01 s |
 | putting 1,000 characters on screen | 0.8-2.4 s (typed) | **~0.02 s** (pasted) |
 | decoder busy while you speak | ~5% | ~18% |
 
@@ -48,11 +48,16 @@ How it got there (hill-climb, full tables in `bench/RESULTS.md` and
 | cut only at 1 s pauses (seams between sentences) | 2.91% | 0.85 s |
 | two-tier: final cuts at 1 s, background decodes at 0.3 s pauses | 3.05% | 0.17 s |
 | + clipboard paste instead of typing | same | text visible ~1 s sooner per 1,000 chars |
+| + release tail decoded with the 2 s before it, spliced by word timings | 2.91% | 0.25 s |
 
 Short pauses fall inside sentences, and cutting there costs accuracy; long
 pauses are safe. Two-tier keeps the safe cuts and re-decodes the unfinished
 part at every short pause, so on release only the last second or two is new.
-Reproduce with `python bench/eval.py --strategy "whole()" "tiered()"`.
+That last piece used to be decoded on its own, starting cold mid-phrase: the
+one seam cost 0.13 points (a stray capital, a clipped word). It is now decoded
+together with the 2 s before it and spliced onto the earlier text by word
+timings, which brings WER back to whole-recording level for 0.08 s.
+Reproduce with `python bench/eval.py --strategy "whole2()" "tiered2()" "tiered2(release=ctx,ctx=2.0)"`.
 
 With the real app code fed in real time (`bench/compare.py`), the text was
 ready 0.06-0.08 s after release for 11-66 s recordings, against 0.65-3.12 s
