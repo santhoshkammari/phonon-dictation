@@ -714,16 +714,25 @@ class SettingsPage(QWidget):
             QKeySequence(qt_hotkey_text(hotkey.DEFAULT))
         )
 
-    def save(self, restart: bool):
+    def pending(self) -> "AppSettings | None":
+        """What the page shows now, or None when the shortcut cannot be used."""
         if self._hotkey_text() is None:
-            QMessageBox.warning(
-                self, "That shortcut cannot be used",
-                "Press one key, on its own or with Ctrl, Alt, Shift or Super. "
-                "Click the shortcut field and try again.",
-            )
-            self.hotkey_edit.setFocus()
+            self._warn_about_hotkey()
+            return None
+        return self.collect()
+
+    def _warn_about_hotkey(self):
+        QMessageBox.warning(
+            self, "That shortcut cannot be used",
+            "Press one key, on its own or with Ctrl, Alt, Shift or Super. "
+            "Click the shortcut field and try again.",
+        )
+        self.hotkey_edit.setFocus()
+
+    def save(self, restart: bool):
+        settings = self.pending()
+        if settings is None:
             return
-        settings = self.collect()
         previous = self.main.settings
         shortcut_changed = settings.hotkey != previous.hotkey
         try:
@@ -1115,11 +1124,32 @@ class MainWindow(QMainWindow):
         else:
             self.start_engine()
 
+    def _pending_settings(self) -> AppSettings | None:
+        """The settings shown now, saved first so Start runs what is selected."""
+        page = getattr(self, "settings_page", None)
+        if page is None:
+            return self.settings
+        settings = page.pending()
+        if settings is None:
+            return None
+        if settings != self.settings:
+            try:
+                settings.save()
+            except OSError as error:
+                QMessageBox.warning(self, "Could not save settings", str(error))
+                return None
+            self.settings = settings
+            self.apply_hotkey()
+        return settings
+
     def start_engine(self):
+        settings = self._pending_settings()
+        if settings is None:
+            return
         self.engine_button.setEnabled(False)
         self.statusBar().showMessage("Starting the engine…")
         QApplication.processEvents()
-        ok, message = self.controller.start(self.settings)
+        ok, message = self.controller.start(settings)
         self._starting = ok
         self._start_watch = time.monotonic()
         if not ok:
@@ -1141,10 +1171,13 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(400, self.poll)
 
     def restart_engine(self):
+        settings = self._pending_settings()
+        if settings is None:
+            return
         self.engine_button.setEnabled(False)
         self.statusBar().showMessage("Restarting the engine…")
         QApplication.processEvents()
-        ok, message = self.controller.restart(self.settings)
+        ok, message = self.controller.restart(settings)
         self._starting = ok
         self._start_watch = time.monotonic()
         if not ok:

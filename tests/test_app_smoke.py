@@ -122,6 +122,33 @@ class AppSmokeTests(unittest.TestCase):
         window._set_engine_state(matching)
         self.assertEqual(window.engine_label.text(), "Engine running")
 
+    def test_start_runs_the_model_selected_in_settings(self):
+        from app_settings import AppSettings
+
+        window = self.window
+        page = window.settings_page
+        page.model.setCurrentIndex(page.model.findData("cohere-transcribe-2.0-nano"))
+        window.controller = mock.Mock()
+        window.controller.start.return_value = (True, "engine started")
+
+        window.start_engine()
+
+        started = window.controller.start.call_args[0][0]
+        self.assertEqual(started.model, "cohere-transcribe-2.0-nano")
+        self.assertEqual(AppSettings.load().model, "cohere-transcribe-2.0-nano")
+
+    def test_restart_runs_the_model_selected_in_settings(self):
+        window = self.window
+        page = window.settings_page
+        page.model.setCurrentIndex(page.model.findData("cohere-transcribe-2.0-nano"))
+        window.controller = mock.Mock()
+        window.controller.restart.return_value = (True, "engine started")
+
+        window.restart_engine()
+
+        restarted = window.controller.restart.call_args[0][0]
+        self.assertEqual(restarted.model, "cohere-transcribe-2.0-nano")
+
     def test_window_and_icon_load(self):
         self.assertFalse(self.window.windowIcon().isNull())
         self.assertTrue(self.window.windowTitle())
