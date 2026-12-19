@@ -3,4 +3,4 @@ sounddevice
 numpy
 python-xlib
 PyQt5
-fermion-research>=0.2
+fermion-research>=0.2.22

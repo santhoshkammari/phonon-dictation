@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app_settings import AppSettings
+from app_settings import AppSettings, MODELS
 
 
 class AppSettingsTests(unittest.TestCase):
@@ -17,12 +17,13 @@ class AppSettingsTests(unittest.TestCase):
         self.assertTrue(settings.hud)
         self.assertIsNone(settings.device)
         self.assertEqual(settings.hotkey, "ctrl+space")
+        self.assertEqual(settings.model, "phonon-2")
 
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             path = Path(temporary_directory) / "nested" / "app.json"
-            saved = AppSettings(tap_sec=0.6, pause_sec=1.4, fine_pause_sec=0.5,
-                                insert="type", hud=False, device=3)
+            saved = AppSettings(model="phonon-2.5-en", tap_sec=0.6, pause_sec=1.4,
+                                fine_pause_sec=0.5, insert="type", hud=False, device=3)
             saved.save(path)
 
             loaded = AppSettings.load(path)
@@ -37,7 +38,7 @@ class AppSettingsTests(unittest.TestCase):
             path.write_text(json.dumps({
                 "tap_sec": 99, "pause_sec": "nope", "fine_pause_sec": 0,
                 "insert": "telepathy", "hud": 0, "device": -4,
-                "hotkey": "hyper+banana", "unknown": "ignored",
+                "hotkey": "hyper+banana", "model": "telepathy", "unknown": "ignored",
             }), encoding="utf-8")
 
             settings = AppSettings.load(path)
@@ -49,6 +50,11 @@ class AppSettingsTests(unittest.TestCase):
             self.assertFalse(settings.hud)
             self.assertIsNone(settings.device)
             self.assertEqual(settings.hotkey, "ctrl+space")
+            self.assertEqual(settings.model, "phonon-2")
+
+    def test_every_listed_model_survives_a_round_trip(self):
+        for model, _ in MODELS:
+            self.assertEqual(AppSettings(model=model).model, model)
 
     def test_missing_or_broken_file_gives_defaults(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -64,6 +70,7 @@ class AppSettingsTests(unittest.TestCase):
         args = settings.engine_args()
 
         self.assertEqual(args, [
+            "--model", "phonon-2",
             "--tap-sec", "0.5", "--pause-sec", "1.2", "--fine-pause-sec", "0.4",
             "--insert", "type", "--hotkey", "alt+shift+d",
             "--no-hud", "--device", "2",

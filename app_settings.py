@@ -15,6 +15,14 @@ import tempfile
 
 import hotkey
 
+# Speech models dictate.py accepts; the app only passes the name through.
+MODELS = (
+    ("phonon-2", "Phonon-2 · English, 164 MB (default)"),
+    ("phonon-2.5-en", "Phonon-2.5 English"),
+    ("phonon-2.5", "Phonon-2.5 · 25 languages"),
+    ("phonon-nano", "Phonon Nano · 8.4 MB · Apple silicon only"),
+)
+
 
 def config_directory() -> Path:
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -29,6 +37,7 @@ def settings_path() -> Path:
 class AppSettings:
     """Engine launch options, mirroring dictate.py's flags."""
 
+    model: str = "phonon-2"        # any id in MODELS
     tap_sec: float = 0.4
     pause_sec: float = 1.0
     fine_pause_sec: float = 0.3
@@ -39,6 +48,7 @@ class AppSettings:
 
     def engine_args(self) -> list[str]:
         args = [
+            "--model", self.model,
             "--tap-sec", f"{self.tap_sec:g}",
             "--pause-sec", f"{self.pause_sec:g}",
             "--fine-pause-sec", f"{self.fine_pause_sec:g}",
@@ -74,6 +84,7 @@ class AppSettings:
 
     def as_dict(self) -> dict:
         return {
+            "model": self.model,
             "tap_sec": self.tap_sec,
             "pause_sec": self.pause_sec,
             "fine_pause_sec": self.fine_pause_sec,
@@ -113,6 +124,8 @@ class AppSettings:
 
 
 def _coerce(name: str, value):
+    if name == "model":
+        return value if value in {model for model, _ in MODELS} else None
     if name in ("tap_sec", "pause_sec", "fine_pause_sec"):
         number = float(value)
         if not math.isfinite(number):
