@@ -76,6 +76,11 @@ p.add_argument("--hotkey", default=os.environ.get("PHONON_HOTKEY", DEFAULT_HOTKE
 p.add_argument("--no-hud", action="store_true",
                default=os.environ.get("PHONON_NO_HUD", "") == "1",
                help="do not show the status pill")
+p.add_argument("--serve", action="store_true",
+               help="STT service mode: unix socket + in-engine wake word; no hotkey grab, HUD or typing")
+p.add_argument("--serve-sock", default=os.environ.get(
+                   "PHONON_SERVE_SOCK", os.path.expanduser("~/.cache/phonon-serve.sock")),
+               help="AF_UNIX socket path for --serve (default: ~/.cache/phonon-serve.sock)")
 args = p.parse_args()
 
 try:
@@ -142,6 +147,8 @@ def type_text(text: str, add_separator: bool = True):
     global _at_bol
     if not text:
         return
+    if args.serve:
+        return  # serve mode never types or pastes
     if add_separator and not _at_bol and not text.startswith((" ", "\n")):
         text = " " + text
     _at_bol = text.endswith("\n")
@@ -169,6 +176,7 @@ session = None      # the LiveDecoder session being recorded, or None
 chunks: queue.Queue = queue.Queue()  # (session, chunk | None) from the audio callback to the capture thread
 hotkey_down = False    # auto-repeat presses arrive while held: ignore them
 session_on = False  # tap-toggled hands-free session; stops on next tap
+serve_server = None  # serve.ServeServer in --serve mode; None otherwise
 press_t = 0.0
 latest_transcript = ""
 transcript_lock = threading.Lock()
@@ -193,6 +201,8 @@ def finish_recording():
         return
     finished.released_at = time.time()
     hud_set_stage("working")
+    if serve_server is not None:
+        serve_server.stage("working")
     chunks.put((finished, None))
 
 
@@ -217,6 +227,8 @@ def session_done(done):
         print("\033[93m…too short, ignored\033[0m", file=sys.stderr, flush=True)
         done.delete_audio()
         hud_set_stage("done")
+        if serve_server is not None:
+            serve_server.stage("done")
         return
     text = done.text
     print(f"  {len(done.texts)} segment(s), ready {time.time() - done.released_at:.2f}s after release",
@@ -238,10 +250,14 @@ def session_done(done):
         print(f"\033[91mtranscription failed: {done.errors}; audio kept at {done.audio_path}\033[0m",
               file=sys.stderr, flush=True)
         hud_set_stage("error")
+        if serve_server is not None:
+            serve_server.stage("error")
         return
     if saved:
         done.delete_audio()
     hud_set_stage("done")
+    if serve_server is not None:
+        serve_server.session_finished(text)
 
 
 def recover_audio(paths):
@@ -449,9 +465,19 @@ def on_audio(indata, frame_count, time_info, status):
         target = session
     if target is not None:
         chunks.put((target, indata[:, 0].copy()))
+    if serve_server is not None:
+        serve_server.on_audio_block(indata[:, 0])
 
 
-print(f"""
+if args.serve:
+    print(f"""
+  \033[1mphonon serve ready\033[0m
+    model {args.model}, socket {args.serve_sock}
+    one mic stream, no hotkey/HUD/typing; wake word via listen command
+  ctrl-c to quit
+""", file=sys.stderr, flush=True)
+else:
+    print(f"""
   \033[1mphonon dictation ready\033[0m
     hold {HOTKEY_LABEL}    speak, release to transcribe & type
     tap  {HOTKEY_LABEL}    start a hands-free session, tap again to transcribe
@@ -469,7 +495,7 @@ except OSError as e:
 
 hud = None
 _app = None
-if not args.no_hud:
+if not args.no_hud and not args.serve:
     from hud_basic import make_hud
     try:
         from PyQt5.QtWidgets import QApplication
@@ -480,15 +506,28 @@ if not args.no_hud:
         print(f"basic HUD disabled: {e}", file=sys.stderr, flush=True)
         hud, _app = None, None
 
+if args.serve:
+    from serve import ServeServer
+    serve_server = ServeServer(
+        args.serve_sock, args.model,
+        decode_text=decode_text,
+        start_recording=start_recording,
+        finish_recording=finish_recording,
+        is_recording=lambda: session is not None,
+    )
+    serve_server.start()
+
+_decode_for_live = decode if serve_server is None else serve_server.wrap_decode(decode)
 live = LiveDecoder(
-    decode, session_done, audio_dir=audio_directory(),
+    _decode_for_live, session_done, audio_dir=audio_directory(),
     segmenter_factory=lambda: TieredSegmenter(pause_sec=args.pause_sec, fine_pause_sec=args.fine_pause_sec),
 )
 threading.Thread(target=capture_worker, name="capture", daemon=True).start()
 # listed before the shortcut is grabbed, so a new session's file is never mistaken for a leftover
 _leftovers = sorted(audio_directory().glob("session-*.pcm"))
 threading.Thread(target=recover_audio, args=(_leftovers,), name="recover", daemon=True).start()
-threading.Thread(target=x11_worker, daemon=True).start()
+if not args.serve:
+    threading.Thread(target=x11_worker, daemon=True).start()
 
 try:
     with sd.InputStream(samplerate=SR, channels=1, dtype="float32",
