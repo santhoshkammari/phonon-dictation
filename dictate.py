@@ -45,6 +45,7 @@ from Xlib.error import ConnectionClosedError
 
 from hotkey import DEFAULT as DEFAULT_HOTKEY, label as hotkey_label, split as split_hotkey
 from insert import insert
+from speech_models import DEFAULT as DEFAULT_MODEL, MODELS, TRANSCRIBE_CPP, engine_for, model_path
 from live_decode import LiveDecoder, TieredSegmenter, audio_directory, pad_short, read_pcm16
 from transcripts import (
     load_latest_transcript,
@@ -67,6 +68,8 @@ p.add_argument("--fine-pause-sec", type=float, default=float(os.environ.get("PHO
                help="quiet this long starts a background decode of the open window (default: 0.3)")
 p.add_argument("--insert", choices=["paste", "type"], default=os.environ.get("PHONON_INSERT", "paste"),
                help="paste through the clipboard (instant, clipboard restored) or type key by key (default: paste)")
+p.add_argument("--model", default=os.environ.get("PHONON_MODEL", DEFAULT_MODEL),
+               help=f"speech model: {', '.join(m.id for m in MODELS)} (default: {DEFAULT_MODEL})")
 p.add_argument("--device", type=int, default=None, help="input device index (default: system default)")
 p.add_argument("--hotkey", default=os.environ.get("PHONON_HOTKEY", DEFAULT_HOTKEY),
                help="dictation shortcut, e.g. ctrl+space, f9, alt+shift+d (default: ctrl+space)")
@@ -82,31 +85,53 @@ except ValueError as error:
     p.error(f"invalid --hotkey {args.hotkey!r}: {error}")
 
 # ------------------------------------------------------------- model load
-print("loading phonon-2...", file=sys.stderr, flush=True)
+print(f"loading {args.model}...", file=sys.stderr, flush=True)
 t0 = time.time()
-from fermion._speech import backends, fetch
-from fermion.transcribe import _resolve
-
-_repo, _key, _pin, _local_dir = _resolve("phonon-2")
-_model_dir = _local_dir if _local_dir is not None else fetch.ensure(_repo, _key, _pin)
-_kind = backends.resolve("phonon-dictation")
-speech = backends.load(_kind, _model_dir, profile=_key, backend=_pin["backend"], quiet=True)
 _lock = threading.Lock()  # decode one clip at a time
-print(f"phonon-2 ready in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
 
+if engine_for(args.model) == TRANSCRIBE_CPP:
+    import transcribe_cpp
 
-def decode_text(audio: np.ndarray) -> str:
-    with _lock:
-        return speech.transcribe_array(audio)[0].strip()
+    # CPU, not auto: on this laptop the Intel iGPU path is 15x slower.
+    _gguf = transcribe_cpp.Model(str(model_path(args.model)), backend="cpu")
+    _session = _gguf.session()
 
+    def _run(audio: np.ndarray):
+        return _session.run(np.asarray(audio, dtype=np.float32),
+                            language="en", timestamps="word")
 
-def decode(audio: np.ndarray):
-    """[(word, start_s, end_s)] so the live decoder can splice its release decode; the text if untimed."""
-    with _lock:
-        transcript = speech.transcribe_array_detailed(audio)
-    if not transcript.timed:
-        return transcript.text.strip()
-    return [(w["text"], w["start"], w["end"]) for w in transcript.words]
+    def decode_text(audio: np.ndarray) -> str:
+        with _lock:
+            return _run(audio).text.strip()
+
+    def decode(audio: np.ndarray):
+        with _lock:
+            result = _run(audio)
+        if not result.words:
+            return result.text.strip()
+        return [(w.text, w.t0_ms / 1000, w.t1_ms / 1000) for w in result.words]
+else:
+    from fermion._speech import backends, fetch
+    from fermion.transcribe import _resolve
+
+    _repo, _key, _pin, _local_dir = _resolve(args.model)
+    _model_dir = _local_dir if _local_dir is not None else fetch.ensure(_repo, _key, _pin)
+    _kind = backends.resolve("phonon-dictation")
+    speech = backends.load(_kind, _model_dir, profile=_key, backend=_pin["backend"], quiet=True)
+
+    def decode_text(audio: np.ndarray) -> str:
+        with _lock:
+            return speech.transcribe_array(audio)[0].strip()
+
+    def decode(audio: np.ndarray):
+        """[(word, start_s, end_s)] so the live decoder can splice its release decode; the text if untimed."""
+        with _lock:
+            transcript = speech.transcribe_array_detailed(audio)
+        if not transcript.timed:
+            return transcript.text.strip()
+        return [(w["text"], w["start"], w["end"]) for w in transcript.words]
+
+print(f"{args.model} ready in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
 
 
 # ------------------------------------------------------------- typing

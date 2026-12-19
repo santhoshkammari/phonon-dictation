@@ -105,7 +105,8 @@ class AppSmokeTests(unittest.TestCase):
         window = self.window
         window.settings.hotkey = "f9"
         other = EngineState(True, 4242, Path("/tmp/pid"), Path("/tmp/log"),
-                            ["python", "dictate.py", "--hotkey", "ctrl+space"])
+                            ["python", "dictate.py", "--model", "phonon-2.5-en",
+                             "--hotkey", "ctrl+space"])
 
         window._set_engine_state(other)
 
@@ -127,6 +128,8 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_settings_page_collects_engine_flags(self):
         settings = self.window.settings_page
+        self.assertEqual(settings.model.count(), 2)
+        settings.model.setCurrentIndex(settings.model.findData("cohere-transcribe-2.0-nano"))
         settings.tap_sec.setValue(0.55)
         settings.hud.setChecked(False)
         settings.device.setValue(2)
@@ -137,6 +140,8 @@ class AppSmokeTests(unittest.TestCase):
         self.assertFalse(collected.hud)
         self.assertEqual(collected.device, 2)
         self.assertEqual(collected.hotkey, "ctrl+space")
+        self.assertEqual(collected.model, "cohere-transcribe-2.0-nano")
+        self.assertIn("cohere-transcribe-2.0-nano", collected.engine_args())
 
     def test_the_shortcut_is_editable_and_saved(self):
         page = self.window.settings_page

@@ -100,9 +100,9 @@ same `start.sh`; dictation and decoding are untouched.
   read the live log without opening a terminal. Starting shows
   "Loading Phonon-2 — about 45 s" and cannot be stopped by a second click.
 - **Settings** — dictation shortcut (default Ctrl+Space), tap threshold,
-  pause length, preview pause, paste vs type, status pill, microphone, and
-  launch at login. These are the flags `dictate.py` already accepts; the app
-  just passes them to `start.sh`.
+  pause length, preview pause, paste vs type, status pill, microphone, speech
+  model, and launch at login. These are the flags `dictate.py` already
+  accepts; the app just passes them to `start.sh`.
 - **One store** — nothing is copied into a second database. The engine and
   the app share `~/.local/share/phonon-dictation/transcripts/`.
 

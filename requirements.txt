@@ -4,3 +4,5 @@ numpy
 python-xlib
 PyQt5
 fermion-research>=0.2
+transcribe-cpp>=0.6
+transcribe-cpp-native>=0.6

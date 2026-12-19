@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (
 
 import hotkey
 from app_settings import AppSettings
+from speech_models import MODELS
 from engine_control import EngineController, EngineState, autostart_path
 from theme import SELECTION, STYLESHEET, color as theme_color
 from transcripts import (
@@ -569,8 +570,14 @@ class SettingsPage(QWidget):
         self.device.setSpecialValueText("System default")
         self.device.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.device.setFixedWidth(150)
+        self.model = QComboBox()
+        for model in MODELS:
+            self.model.addItem(model.label, model.id)
 
         rows = (
+            ("Speech model", self.model,
+             "Downloaded once on first start. Cohere Nano runs on the CPU "
+             "through transcribe.cpp."),
             ("Dictation shortcut", self.hotkey_box,
          "Click the field and press any key, with Ctrl, Alt, Shift or Super if you "
          "like. The engine applies it when it next starts."),
@@ -597,6 +604,7 @@ class SettingsPage(QWidget):
             row.addWidget(label, 0, Qt.AlignTop)
             row.addLayout(right, 1)
             card.body.addLayout(row)
+        self.model.setMinimumWidth(300)
         self.tap_sec.setFixedWidth(120)
         self.pause_sec.setFixedWidth(120)
         self.fine_pause_sec.setFixedWidth(120)
@@ -645,7 +653,7 @@ class SettingsPage(QWidget):
         return card
 
     def _build_engine_card(self) -> Section:
-        card = Section("Engine", "The local Phonon-2 process; the shortcut belongs to it while it runs.")
+        card = Section("Engine", "The local Phonon process; the shortcut belongs to it while it runs.")
         self.engine_status = QLabel("Checking…")
         self.engine_status.setWordWrap(True)
         card.body.addWidget(self.engine_status)
@@ -670,6 +678,8 @@ class SettingsPage(QWidget):
     # --------------------------------------------------------------- state
     def load_from(self, settings: AppSettings):
         self.hotkey_edit.setKeySequence(QKeySequence(qt_hotkey_text(settings.hotkey)))
+        model_index = self.model.findData(settings.model)
+        self.model.setCurrentIndex(max(0, model_index))
         self.tap_sec.setValue(settings.tap_sec)
         self.pause_sec.setValue(settings.pause_sec)
         self.fine_pause_sec.setValue(settings.fine_pause_sec)
@@ -681,6 +691,7 @@ class SettingsPage(QWidget):
     def collect(self) -> AppSettings:
         device = self.device.value()
         return AppSettings(
+            model=self.model.currentData(),
             tap_sec=self.tap_sec.value(),
             pause_sec=self.pause_sec.value(),
             fine_pause_sec=self.fine_pause_sec.value(),
@@ -882,7 +893,7 @@ class AboutPage(QWidget):
             "shortcut in Settings.</p>"
             "<p><b>The engine and decoder are untouched.</b> This app reads the same "
             "transcript folder the engine writes and runs the same start.sh. "
-            "Audio never leaves this machine; the model is Phonon-2 on your CPU.</p>"
+            "Audio never leaves this machine; the model runs locally on your CPU.</p>"
             f"<p style='color:{muted_color};'>History lives in "
             "<span style='font-family:monospace;'>~/.local/share/phonon-dictation/transcripts</span>, "
             "kept for " + str(RETENTION_DAYS) + " days. Settings live in "
@@ -1106,7 +1117,7 @@ class MainWindow(QMainWindow):
 
     def start_engine(self):
         self.engine_button.setEnabled(False)
-        self.statusBar().showMessage("Starting the engine — the model loads in about 45 s…")
+        self.statusBar().showMessage("Starting the engine…")
         QApplication.processEvents()
         ok, message = self.controller.start(self.settings)
         self._starting = ok
