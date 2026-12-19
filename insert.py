@@ -2,9 +2,11 @@
 
 `paste` sets the clipboard and sends one paste key: about 0.04 s for 3,000
 characters, where `xdotool type` needs 1-2 s per 1,000 characters on a busy
-machine. The user's clipboard is put back afterwards. It is left untouched,
-and the text is typed instead, when the clipboard holds something that is not
-text (an image, files) or the window is a terminal with no Ctrl+Shift+V.
+machine, so typing is only the fallback. The user's clipboard is put back
+afterwards. A clipboard holding something that is not text (an image, files)
+is still pasted over - it cannot be put back, and writing clobbers it
+anyway - and typing is used only for a terminal with no paste key, or when
+the paste itself fails.
 """
 from __future__ import annotations
 
@@ -60,14 +62,17 @@ def paste(text: str) -> bool:
     """Paste text at the cursor; False when it was not attempted (the caller should type)."""
     classes = window_classes()
     if classes & TYPE_ONLY:
+        print("no paste key for this terminal, typing instead", file=sys.stderr, flush=True)
         return False
     previous = read_clipboard()
-    if previous is None:
-        return False
+    # previous is None when the clipboard holds an image or files: xclip cannot
+    # put it back, and the write below clobbers it regardless, so paste over it
+    # instead of falling back to slow character-by-character typing.
     data = text.encode()
     write_clipboard(data)
     key = "ctrl+shift+v" if classes & TERMINALS else "ctrl+v"
     if _run(["xdotool", "key", "--clearmodifiers", key]).returncode != 0:
+        print("paste key failed, typing instead", file=sys.stderr, flush=True)
         return False
     if previous:
         threading.Timer(RESTORE_AFTER_SEC, _restore, (previous, data)).start()

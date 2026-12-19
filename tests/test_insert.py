@@ -64,11 +64,14 @@ class InsertTest(unittest.TestCase):
         self.go(fake)
         self.assertEqual(fake.keys, ["ctrl+shift+v"])
 
-    def test_image_on_clipboard_is_left_alone_and_text_is_typed(self):
+    def test_image_on_clipboard_is_pasted_over_without_restore(self):
+        # An image cannot be put back and the write clobbers it anyway, so the
+        # text is pasted instead of being typed character by character.
         fake = FakeX("sublime_text", ["TARGETS", "image/png"])
-        self.assertEqual(self.go(fake), "type")
-        self.assertEqual(fake.writes, [])
-        self.assertEqual(fake.typed, ["hello world"])
+        self.assertEqual(self.go(fake), "paste")
+        self.assertEqual(fake.keys, ["ctrl+v"])
+        self.assertEqual(fake.writes, [b"hello world"])
+        self.assertEqual(fake.typed, [])
 
     def test_xterm_is_typed(self):
         fake = FakeX("xterm", ["UTF8_STRING"], b"x")
