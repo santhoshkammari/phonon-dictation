@@ -14,12 +14,7 @@ from pathlib import Path
 import tempfile
 
 import hotkey
-
-# Speech models dictate.py accepts; the app only passes the name through.
-MODELS = (
-    ("phonon-2.5-en", "Phonon-2.5 English · 157 MB (default)"),
-    ("phonon-nano", "Phonon Nano · 8.4 MB · Apple silicon only"),
-)
+from speech_models import DEFAULT as DEFAULT_MODEL, MODELS
 
 
 def config_directory() -> Path:
@@ -35,7 +30,7 @@ def settings_path() -> Path:
 class AppSettings:
     """Engine launch options, mirroring dictate.py's flags."""
 
-    model: str = "phonon-2.5-en"   # any id in MODELS
+    model: str = DEFAULT_MODEL    # any id in MODELS
     tap_sec: float = 0.4
     pause_sec: float = 1.0
     fine_pause_sec: float = 0.3
@@ -123,7 +118,7 @@ class AppSettings:
 
 def _coerce(name: str, value):
     if name == "model":
-        return value if value in {model for model, _ in MODELS} else None
+        return value if value in {model.id for model in MODELS} else None
     if name in ("tap_sec", "pause_sec", "fine_pause_sec"):
         number = float(value)
         if not math.isfinite(number):

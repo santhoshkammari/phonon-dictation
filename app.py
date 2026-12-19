@@ -28,7 +28,8 @@ from PyQt5.QtWidgets import (
 )
 
 import hotkey
-from app_settings import AppSettings, MODELS
+from app_settings import AppSettings
+from speech_models import MODELS
 from engine_control import EngineController, EngineState, autostart_path
 from theme import SELECTION, STYLESHEET, color as theme_color
 from transcripts import (
@@ -570,13 +571,13 @@ class SettingsPage(QWidget):
         self.device.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.device.setFixedWidth(150)
         self.model = QComboBox()
-        for model, label in MODELS:
-            self.model.addItem(label, model)
+        for model in MODELS:
+            self.model.addItem(model.label, model.id)
 
         rows = (
             ("Speech model", self.model,
-             "Downloaded once on first start. Phonon Nano needs an Apple silicon Mac "
-             "and fermion-research 0.2.22 or newer."),
+             "Downloaded once on first start. Cohere Nano runs on the CPU "
+             "through transcribe.cpp."),
             ("Dictation shortcut", self.hotkey_box,
          "Click the field and press any key, with Ctrl, Alt, Shift or Super if you "
          "like. The engine applies it when it next starts."),
@@ -1116,7 +1117,7 @@ class MainWindow(QMainWindow):
 
     def start_engine(self):
         self.engine_button.setEnabled(False)
-        self.statusBar().showMessage("Starting the engine — the model loads in about 45 s…")
+        self.statusBar().showMessage("Starting the engine…")
         QApplication.processEvents()
         ok, message = self.controller.start(self.settings)
         self._starting = ok

@@ -53,8 +53,8 @@ class AppSettingsTests(unittest.TestCase):
             self.assertEqual(settings.model, "phonon-2.5-en")
 
     def test_every_listed_model_survives_a_round_trip(self):
-        for model, _ in MODELS:
-            self.assertEqual(AppSettings(model=model).model, model)
+        for model in MODELS:
+            self.assertEqual(AppSettings(model=model.id).model, model.id)
 
     def test_missing_or_broken_file_gives_defaults(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
