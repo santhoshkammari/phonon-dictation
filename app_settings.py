@@ -17,9 +17,7 @@ import hotkey
 
 # Speech models dictate.py accepts; the app only passes the name through.
 MODELS = (
-    ("phonon-2", "Phonon-2 · English, 164 MB (default)"),
-    ("phonon-2.5-en", "Phonon-2.5 English"),
-    ("phonon-2.5", "Phonon-2.5 · 25 languages"),
+    ("phonon-2.5-en", "Phonon-2.5 English · 157 MB (default)"),
     ("phonon-nano", "Phonon Nano · 8.4 MB · Apple silicon only"),
 )
 
@@ -37,7 +35,7 @@ def settings_path() -> Path:
 class AppSettings:
     """Engine launch options, mirroring dictate.py's flags."""
 
-    model: str = "phonon-2"        # any id in MODELS
+    model: str = "phonon-2.5-en"   # any id in MODELS
     tap_sec: float = 0.4
     pause_sec: float = 1.0
     fine_pause_sec: float = 0.3

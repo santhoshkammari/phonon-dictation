@@ -105,7 +105,7 @@ class AppSmokeTests(unittest.TestCase):
         window = self.window
         window.settings.hotkey = "f9"
         other = EngineState(True, 4242, Path("/tmp/pid"), Path("/tmp/log"),
-                            ["python", "dictate.py", "--model", "phonon-2",
+                            ["python", "dictate.py", "--model", "phonon-2.5-en",
                              "--hotkey", "ctrl+space"])
 
         window._set_engine_state(other)

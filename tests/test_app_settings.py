@@ -17,7 +17,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertTrue(settings.hud)
         self.assertIsNone(settings.device)
         self.assertEqual(settings.hotkey, "ctrl+space")
-        self.assertEqual(settings.model, "phonon-2")
+        self.assertEqual(settings.model, "phonon-2.5-en")
 
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -50,7 +50,7 @@ class AppSettingsTests(unittest.TestCase):
             self.assertFalse(settings.hud)
             self.assertIsNone(settings.device)
             self.assertEqual(settings.hotkey, "ctrl+space")
-            self.assertEqual(settings.model, "phonon-2")
+            self.assertEqual(settings.model, "phonon-2.5-en")
 
     def test_every_listed_model_survives_a_round_trip(self):
         for model, _ in MODELS:
@@ -70,7 +70,7 @@ class AppSettingsTests(unittest.TestCase):
         args = settings.engine_args()
 
         self.assertEqual(args, [
-            "--model", "phonon-2",
+            "--model", "phonon-2.5-en",
             "--tap-sec", "0.5", "--pause-sec", "1.2", "--fine-pause-sec", "0.4",
             "--insert", "type", "--hotkey", "alt+shift+d",
             "--no-hud", "--device", "2",
