@@ -11,7 +11,7 @@ Hold a key, speak, release — the words land at your cursor.
 [![License](https://img.shields.io/github/license/santhoshkammari/phonon-dictation)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%2F%20X11-2f81f7)](#requirements)
 [![Python](https://img.shields.io/badge/python-3.10%2B-2f81f7)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-60%20passing-3fb950)](#tests)
+[![Tests](https://img.shields.io/badge/tests-70%20passing-3fb950)](#tests)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-c2703f)](#contributing)
 
 </div>
@@ -63,6 +63,41 @@ With the real app code fed in real time (`bench/compare.py`), the text was
 ready 0.06-0.08 s after release for 11-66 s recordings, against 0.65-3.12 s
 in v1.
 
+## Speech models
+
+Two models are offered in Settings, both running on the CPU. Phonon-2.5
+English is the default; Cohere Transcribe 2.0 Nano is the accuracy-first
+option.
+
+| | Phonon-2.5 English | Cohere Transcribe 2.0 Nano |
+|---|---|---|
+| default | **yes** | no |
+| download | 170 MB | 504 MB (Q8_0 GGUF) |
+| runtime | fermion | transcribe.cpp |
+| license | CC-BY-4.0 | Apache-2.0 |
+| accuracy: Open ASR Leaderboard English avg (9 sets) | 7.05% WER | **5.77% WER** |
+| speed: seconds of audio per second of compute | **14-23x** | 4.4-6.0x |
+| model load | 1.6 s | 0.2 s |
+| peak RAM | 0.9-1.0 GB | 0.7-0.9 GB |
+
+Speed and memory measured on the same laptop as the numbers above
+(i5-1135G7, 8 threads), on `samples/fleurs-en.wav` (10.6 s) and
+`dots.wav` (35.3 s), two runs each after a warm-up. Accuracy is the
+leaderboard's 9-set English short-form average (AMI, Earnings22,
+GigaSpeech, SPGISpeech, URGENT24, Monsoon, VoxPopuli, + 2 private sets),
+so the two rows are directly comparable.
+
+The trade is clear: Cohere Nano makes ~18% fewer errors, Phonon-2.5 English
+is ~3.5x faster. On clean speech both returned the same text on the two
+sample clips. Phonon's own model card quotes 4.82% WER, but on 7 sets that
+include LibriSpeech - a different and easier basis than the leaderboard
+average, so it is not comparable to the numbers above.
+
+Cohere Nano is pinned to the CPU backend: on this laptop's Intel iGPU
+(Vulkan) it ran ~15x slower than the CPU. It returns word timestamps, so
+the live decoder splices its release decode the same way it does for
+fermion.
+
 ## Screenshots
 
 <p align="center">
@@ -75,7 +110,7 @@ in v1.
 ## Why another dictation app
 
 Cloud dictation apps are heavy, subscription-gated, and stream your voice to
-someone else's server. This is the opposite: one 164 MB model, local decoding
+someone else's server. This is the opposite: one 170 MB model, local decoding
 on the CPU, and the text is on screen about 0.2 s after you let go. The engine
 is intentionally boring — a few Python files and two shell scripts. The
 desktop app is a front end over the same files, not a second engine.
@@ -98,7 +133,7 @@ same `start.sh`; dictation and decoding are untouched.
   delete and export. It refreshes while the engine is dictating.
 - **Engine** — start, stop and restart the local engine, see its pid, and
   read the live log without opening a terminal. Starting shows
-  "Loading Phonon-2 — about 45 s" and cannot be stopped by a second click.
+  "Starting the engine…" and cannot be stopped by a second click.
 - **Settings** — dictation shortcut (default Ctrl+Space), tap threshold,
   pause length, preview pause, paste vs type, status pill, microphone, speech
   model, and launch at login. These are the flags `dictate.py` already
@@ -125,7 +160,8 @@ That is the whole install. `install.sh` checks the system packages, builds
 and icon for your user — no sudo. It takes the CPU torch wheel, since
 dictation never needs a GPU. Then launch **Phonon Dictation** from the app
 menu (or run `phonon-dictation`) and press **Start**. The first engine start
-downloads the 164 MB Phonon-2 model, once.
+downloads the 170 MB Phonon-2.5 English model, once (picking Cohere
+Transcribe 2.0 Nano in Settings downloads its 504 MB GGUF instead).
 
 Already have a Python with the deps? Skip the venv:
 
@@ -199,8 +235,8 @@ pip install -r requirements.txt
 ./start.sh run      # foreground, ctrl-c stops
 ```
 
-The first run downloads the Phonon-2 model (164 MB) into the Hugging Face
-cache; after that it works offline.
+The first run downloads the Phonon-2.5 English model (170 MB); after that
+it works offline.
 
 Logs go to `~/.cache/phonon-dictation/dictation.log`, the pid to
 `~/.cache/phonon-dictation/engine.pid`.
