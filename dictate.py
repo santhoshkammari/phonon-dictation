@@ -132,9 +132,19 @@ else:
         """[(word, start_s, end_s)] so the live decoder can splice its release decode; the text if untimed."""
         with _lock:
             transcript = speech.transcribe_array_detailed(audio)
-        if not transcript.timed:
-            return transcript.text.strip()
-        return [(w["text"], w["start"], w["end"]) for w in transcript.words]
+        # The installed fermion has segments (dicts: text/start/end), not the
+        # older timed words: use segment timings, and never assume a field
+        # this version may not have.
+        timed = []
+        for seg in getattr(transcript, "segments", None) or []:
+            if isinstance(seg, dict):
+                text, start, end = seg.get("text"), seg.get("start"), seg.get("end")
+            else:
+                text = getattr(seg, "text", None)
+                start, end = getattr(seg, "start", None), getattr(seg, "end", None)
+            if text and start is not None and end is not None:
+                timed.append((text, start, end))
+        return timed or transcript.text.strip()
 
 print(f"{args.model} ready in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
 
