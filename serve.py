@@ -53,6 +53,7 @@ WAIT_SEC = 5.0            # no speech at all: end after this long
 MAX_SEC = 60.0             # hard cap on a wake recording
 COOLDOWN_SEC = 3.0         # after a wake/ignore/end: no new wake
 VAD_FRAME = 640             # Silero frame (samples); blocks are carried until whole
+LEVEL_HZ = 12              # level events pushed while a recording is open
 
 
 class ServeServer:
@@ -81,7 +82,8 @@ class ServeServer:
         self._wake_model = None      # openwakeword.Model, loaded on first arm
         self._vad = None             # openwakeword.VAD (Silero)
         self._vad_carry = np.zeros(0, dtype=np.int16)
-        self._wake_recording = False  # a wake-armed recording is open
+        self._utterance_open = False  # a VAD-watched recording is open (wake or capture)
+        self._last_level = 0.0
         self._started = 0.0
         self._heard_at = 0.0
         self._spoke = False
@@ -200,15 +202,29 @@ class ServeServer:
                 self._cmd_transcribe(conn, msg)
             elif cmd == "listen":
                 self._cmd_listen(conn, bool(msg.get("on")))
+            elif cmd == "capture":
+                self._cmd_capture(conn)
             else:
                 self._send(conn, {"ok": False, "error": f"unknown cmd {cmd!r}"})
         except Exception as e:
             self._send(conn, {"ok": False, "error": f"{type(e).__name__}: {e}"})
 
     def _cmd_start(self, conn):
-        if self.is_recording():
+        if self.is_recording() or self._utterance_open:
             self._send(conn, {"ok": False, "error": "already recording"})
             return
+        self.start_recording()
+        self.stage("listening")
+        self._send(conn, {"ok": True})
+
+    def _cmd_capture(self, conn):
+        """A VAD-watched recording started by the client (hotkey pop)."""
+        if self.is_recording() or self._utterance_open:
+            self._send(conn, {"ok": False, "error": "already recording"})
+            return
+        if self._vad is None:           # first capture before any wake arming
+            self._load_wake()
+        self._begin_utterance(time.time())
         self.start_recording()
         self.stage("listening")
         self._send(conn, {"ok": True})
@@ -217,6 +233,7 @@ class ServeServer:
         if not self.is_recording():
             self._send(conn, {"ok": False, "error": "not recording"})
             return
+        self._utterance_open = False   # client ends it early: no VAD watch after this
         self.finish_recording()   # decode happens on the LiveDecoder thread
         self.stage("working")
         self._send(conn, {"ok": True})
@@ -286,7 +303,9 @@ class ServeServer:
         try:
             now = time.time()
             pcm = (np.clip(block, -1.0, 1.0) * 32767).astype(np.int16)
-            if self._wake_recording:
+            if self.is_recording():
+                self._push_level(block, now)
+            if self._utterance_open:
                 self._watch_utterance(pcm, now)
                 return
             if not self._listen or self._wake_model is None:
@@ -302,29 +321,46 @@ class ServeServer:
                 return
             self._flush()               # one utterance, one decision
             self._cool_until = now + COOLDOWN_SEC
-            if self.is_recording():
+            if self.is_recording() or self._utterance_open:
                 print(f"serve: wake {score:.2f} ignored, busy", file=sys.stderr, flush=True)
                 return
             self._push({"event": "wake", "score": round(float(score), 3)})
-            self._spoke = False
-            self._wake_recording = True
-            self._started = self._heard_at = now
+            self._begin_utterance(now)
             threading.Thread(target=self._start_wake_recording,
                              name="serve-wake-start", daemon=True).start()
         except Exception as e:
             print(f"serve: audio hook error: {e!r}", file=sys.stderr, flush=True)
 
+    def _begin_utterance(self, now):
+        """One VAD-watched recording: shared by the wake word and capture."""
+        self._spoke = False
+        self._utterance_open = True
+        self._started = self._heard_at = now
+
+    def _push_level(self, block, now):
+        """Mic level for the HUD's dot scope, throttled; never blocks long."""
+        if now - self._last_level < 1.0 / LEVEL_HZ:
+            return
+        self._last_level = now
+        rms = float(np.sqrt(np.mean(np.square(block)))) if len(block) else 0.0
+        self._push({"event": "level", "level": round(min(1.0, rms * 4.0), 3)})
+
     def _start_wake_recording(self):
         if self.is_recording():         # someone grabbed the mic in the meantime
-            self._wake_recording = False
+            self._utterance_open = False
             return
         self.start_recording()
         self.stage("listening")
 
     def _watch_utterance(self, pcm, now):
         """VAD end-of-speech watch on a wake-armed recording (runs in the callback)."""
-        if not self.is_recording():     # client stopped it: give the watch up
-            self._wake_recording = False
+        if not self.is_recording():
+            # The start thread may not have opened the recording yet: only
+            # give the watch up once that has had its moment.
+            if now - self._started > 0.5:
+                self._utterance_open = False
+            return
+        if self._vad is None:           # wake model failed to load: no auto-end
             return
         loud = self._vad_predict(pcm) > SPEECH
         if loud:
@@ -332,7 +368,7 @@ class ServeServer:
         if ((self._spoke and now - self._heard_at > PAUSE_SEC)
                 or (not self._spoke and now - self._started > WAIT_SEC)
                 or now - self._started > MAX_SEC):
-            self._wake_recording = False
+            self._utterance_open = False
             self._flush()               # the "Alexa" window must not re-fire
             self._cool_until = time.time() + COOLDOWN_SEC
             self.finish_recording()     # decode + session_done push the transcript
