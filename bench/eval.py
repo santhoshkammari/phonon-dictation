@@ -166,7 +166,9 @@ class Decoder:
 
     def key(self, audio, variant):
         digest = hashlib.sha1(np.ascontiguousarray(audio, dtype=np.float32).tobytes()).hexdigest()
-        return f"{variant}|t{self.threads or os.cpu_count()}|{digest}"
+        model = os.environ.get("PHONON_MODEL", "phonon-2")
+        prefix = "" if model == "phonon-2" else f"{model}|"   # phonon-2 keeps its old cache keys
+        return f"{prefix}{variant}|t{self.threads or os.cpu_count()}|{digest}"
 
     def decode(self, audio, variant="plain", run=None):
         """(text, seconds). `run(speech, audio) -> text` implements non-plain variants."""

@@ -12,6 +12,7 @@ import argparse
 import io
 import json
 import re
+import os
 import statistics
 import sys
 import time
@@ -68,7 +69,7 @@ def load_model():
     from fermion._speech import backends, fetch
     from fermion.transcribe import _resolve
 
-    repo, key, pin, local_dir = _resolve("phonon-2")
+    repo, key, pin, local_dir = _resolve(os.environ.get("PHONON_MODEL", "phonon-2"))
     model_dir = local_dir if local_dir is not None else fetch.ensure(repo, key, pin)
     kind = backends.resolve("phonon-dictation-bench")
     return backends.load(kind, model_dir, profile=key, backend=pin["backend"], quiet=True)
